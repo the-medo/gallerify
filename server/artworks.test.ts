@@ -324,9 +324,29 @@ test('old gallery documents gain an empty placements collection without losing f
   const result = await (
     await app.request('/api/galleries/' + id, 'GET', undefined, app.owner)
   ).json();
-  assert.equal(result.setup.schemaVersion, 2);
+  assert.equal(result.setup.schemaVersion, 3);
   assert.deepEqual(result.setup.placements, []);
   assert.equal(result.setup.floorTextureId, '3');
+  const save = (revision: number, document: unknown) =>
+    app.request(
+      '/api/galleries/' + id,
+      'PUT',
+      { revision, name: 'Studio upgrade', setup: document },
+      app.owner,
+    );
+  const legacy = { ...result.setup, schemaVersion: 2, floorTextureId: '4' };
+  assert.equal((await save(1, legacy)).status, 200);
+  const studio = {
+    ...result.setup,
+    lighting: { mood: 'warm', warmth: 0.8, brightness: 1, quality: 'standard' },
+  };
+  assert.equal((await save(2, studio)).status, 200);
+  assert.equal((await save(3, legacy)).status, 409);
+  assert.deepEqual(
+    (await (await app.request('/api/galleries/' + id, 'GET', undefined, app.owner)).json()).setup
+      .lighting,
+    studio.lighting,
+  );
 });
 
 test('publication switches a complete snapshot, scopes visitor media and revokes the stable link', async (t) => {

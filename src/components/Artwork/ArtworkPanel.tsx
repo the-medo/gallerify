@@ -7,7 +7,12 @@ import {
   type ArtworkPlacement,
 } from '../../lib/artwork.ts';
 import { useStore } from '../../store/store.ts';
-import { hangingSurface } from '../../utils/artworkGeometry.ts';
+import {
+  hangingSurface,
+  HANGING_TOP,
+  outerSize,
+  placementsOverlap,
+} from '../../utils/artworkGeometry.ts';
 import './artwork.css';
 
 type Upload = {
@@ -137,6 +142,10 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
   const artwork = state.artworks[placement.artworkId];
   const [draft, setDraft] = useState(placement);
   const surface = hangingSurface(state.walls[placement.wallId], state.walls);
+  const top = state.walls[placement.wallId].height ?? HANGING_TOP;
+  const overlap = state.placements.some(
+    (p) => placement.id !== p.id && placementsOverlap(placement, p, state.walls),
+  );
   const ratio = artwork
     ? artwork.pixelWidth / artwork.pixelHeight
     : placement.width / placement.height;
@@ -149,6 +158,7 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
       }}
     >
       <h3>On this wall</h3>
+      {overlap && <p role="status">This piece overlaps another artwork on this face.</p>}
       <div className="art-fields">
         <label>
           Width (m)
@@ -174,7 +184,7 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
             type="number"
             required
             min={0.05}
-            max={2.17}
+            max={top - 0.08 - (outerSize(draft).height - draft.height)}
             step="any"
             value={draft.height}
             onChange={(event) =>
@@ -202,7 +212,7 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
             type="number"
             required
             min={0}
-            max={2.25}
+            max={top}
             step="any"
             value={draft.elevation}
             onChange={(event) => setDraft({ ...draft, elevation: Number(event.target.value) })}

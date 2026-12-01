@@ -10,8 +10,8 @@
   e. merge rooms
 
  */
-import { TRoomLayout } from '../utils/types.ts';
-import { createRoomLayout, CreateRoomLayoutProps } from './createRoomLayout.ts';
+import { type TRoomLayout } from '../utils/types.ts';
+import { createRoomLayout, type CreateRoomLayoutProps } from './createRoomLayout.ts';
 import { getCommonWalls, removeWallAndMergeRooms } from '../utils/functions.ts';
 
 export interface ComputeWallRemovalProps extends CreateRoomLayoutProps {

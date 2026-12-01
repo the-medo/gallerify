@@ -229,3 +229,25 @@
     grid-row: 2;
   }
 }
+
+.tour-controls {
+  position: absolute;
+  top: 80px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  padding: 8px;
+  border-radius: 4px;
+}
+.tour-controls span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .tour-controls {
+    top: 120px;
+  }
+}

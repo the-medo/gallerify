@@ -17,6 +17,9 @@ export function useGallerySave(gallery: SavedGallery) {
   const saved = useRef({ name: gallery.name, setup: snapshot, revision: gallery.revision });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const copy = useRef<{ id: string; revision: number; pending: GalleryDraft | null } | null>(null);
+  const copying = useRef(false);
+  const allowExit = useRef(false);
   const pending = useRef<Promise<boolean> | null>(null);
   // A dropped response can leave a committed write unacknowledged.
   const unconfirmed = useRef<GalleryDraft | null>(null);
@@ -78,6 +81,11 @@ export function useGallerySave(gallery: SavedGallery) {
   }, [gallery.id, hasChanges]);
 
   useEffect(() => {
+    if (!dirty || saving || error) return;
+    const timeout = window.setTimeout(() => void save(), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [dirty, saving, error, snapshot, name, save]);
+  useEffect(() => {
     const timer = window.setInterval(() => void save(), 60_000);
     return () => window.clearInterval(timer);
   }, [save]);
@@ -85,7 +93,7 @@ export function useGallerySave(gallery: SavedGallery) {
   useEffect(() => {
     if (!dirty && !saving) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (hasChanges() || pending.current) {
+      if (!allowExit.current && (hasChanges() || pending.current)) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -101,6 +109,40 @@ export function useGallerySave(gallery: SavedGallery) {
     error,
     save,
     hasChanges,
+    async saveCopy() {
+      if (copying.current) return;
+      copying.current = true;
+      const record = copy.current ?? { id: crypto.randomUUID(), revision: 1, pending: null };
+      copy.current = record;
+      const draft = {
+        name: title(currentName.current).slice(0, 93) + ' (copy)',
+        setup: gallerySetupFrom(useStore.getState()),
+      };
+      async function write(data: GalleryDraft) {
+        record.pending = data;
+        const result = await galleries.save(record.id, record.revision, data.name, data.setup);
+        record.revision = result.revision;
+        record.pending = null;
+      }
+      try {
+        await galleries.create(record.id);
+        if (record.pending) await write(record.pending);
+        await write(draft);
+        if (
+          JSON.stringify(draft.setup) !== setupSnapshot(useStore.getState()) ||
+          draft.name !== title(currentName.current).slice(0, 93) + ' (copy)'
+        ) {
+          setError('Copy saved. You made further edits. Save the copy again to include them.');
+          return;
+        }
+        allowExit.current = true;
+        window.location.assign('/workshop/' + record.id);
+      } catch (err) {
+        setError(galleryError(err));
+      } finally {
+        copying.current = false;
+      }
+    },
     savedRevision: () => saved.current.revision,
     rename(value: string) {
       currentName.current = value;

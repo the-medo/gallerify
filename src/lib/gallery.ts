@@ -1,3 +1,4 @@
+import type { StudioSettings } from './studio.ts';
 import {
   createPresetLayout,
   DEFAULT_PRESET_ID,
@@ -7,8 +8,8 @@ import type { CreateBaseProps } from '../compute/createBase.ts';
 import type { TWall } from '../utils/types.ts';
 import type { ArtworkPlacement } from './artwork.ts';
 
-export type GallerySetup = {
-  schemaVersion: 2;
+export type GallerySetup = StudioSettings & {
+  schemaVersion: 3;
   placements: ArtworkPlacement[];
   dimensions: CreateBaseProps;
   generatorSettings: CreateBaseProps;
@@ -24,9 +25,9 @@ export function migrateGallerySetup(
     placements?: ArtworkPlacement[];
   },
 ): GallerySetup {
-  if (setup.schemaVersion !== undefined && setup.schemaVersion !== 2)
+  if (setup.schemaVersion !== undefined && setup.schemaVersion !== 2 && setup.schemaVersion !== 3)
     throw new Error('This gallery uses an unsupported document version.');
-  return { ...setup, schemaVersion: 2, placements: setup.placements ?? [] };
+  return { ...setup, schemaVersion: 3, placements: setup.placements ?? [] };
 }
 
 export type GallerySummary = { id: string; name: string; updatedAt: number };
@@ -36,7 +37,7 @@ export function defaultGallerySetup(): GallerySetup {
   const preset = galleryPresets.find((item) => item.id === DEFAULT_PRESET_ID)!;
   const { width, height, stepSize } = preset;
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     placements: [],
     dimensions: { width, height, stepSize },
     generatorSettings: { width, height, stepSize },

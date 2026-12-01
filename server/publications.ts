@@ -1,3 +1,4 @@
+import { navigation } from '../src/utils/navigation.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
@@ -87,8 +88,22 @@ function prepareSnapshot(
       } as const;
     artworks.push(displayedArtwork(artworkFrom(row)));
   }
+  const nav = navigation(scene);
+  if (!nav.valid)
+    return { error: 'The gallery entrance is blocked. Move it to clear floor space.' } as const;
+  const unreachable = scene.placements.find((p) => !nav.viewFor(p));
+  if (unreachable)
+    return {
+      error:
+        'No reachable view for ' +
+        artworks.find((a) => a.id === unreachable.artworkId)?.title +
+        '. Move the artwork or open a path.',
+    } as const;
+  const invalidStop = scene.tour?.findIndex((s) => !nav.stopView(s)) ?? -1;
+  if (invalidStop >= 0)
+    return { error: 'Repair tour stop ' + (invalidStop + 1) + ' before publishing.' } as const;
   const snapshot: Exhibition = { details: input.details, scene, artworks };
-  return { snapshot, serialized: JSON.stringify(snapshot) } as const;
+  return { snapshot, cover: parsed.data.cover, serialized: JSON.stringify(snapshot) } as const;
 }
 
 export async function handlePublication(
@@ -160,8 +175,15 @@ export async function handlePublication(
       );
     }
     const first = prepared.snapshot.artworks[0];
-    const media = await storage.get(mediaKey(owner, first.id, first.mediaVersion, 'scene'));
-    cover = await sharp(media)
+    const media = prepared.cover
+      ? Buffer.from(prepared.cover.jpeg, 'base64')
+      : await storage.get(mediaKey(owner, first.id, first.mediaVersion, 'scene'));
+    if (
+      prepared.cover &&
+      (await sharp(media, { limitInputPixels: 4000000 }).metadata()).format !== 'jpeg'
+    )
+      return json(response, 400, { message: 'Capture a new JPEG cover in Studio tools.' });
+    cover = await sharp(media, { limitInputPixels: 4000000 })
       .resize(1200, 630, { fit: 'contain', background: '#f4f0e7' })
       .flatten({ background: '#f4f0e7' })
       .jpeg({ quality: 85 })

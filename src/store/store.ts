@@ -1,3 +1,4 @@
+import type { StudioSettings } from '../lib/studio.ts';
 import { create } from 'zustand';
 import type { TRoomLayout, TWall } from '../utils/types.ts';
 import { computeWallRemoval } from '../compute/computeWallRemoval.ts';
@@ -14,7 +15,10 @@ const layoutWalls = (layout: TRoomLayout): Record<string, TWall> =>
 
 type PreviewMode = '2d' | '3d';
 
-type State = {
+type HistoryEntry = { label: string; setup: GallerySetup };
+type State = StudioSettings & {
+  past: HistoryEntry[];
+  future: HistoryEntry[];
   generated: boolean;
   activePresetId: string | null;
   generatorSettings: CreateBaseProps;
@@ -37,6 +41,9 @@ type State = {
 };
 
 type Actions = {
+  undo: () => void;
+  redo: () => void;
+  edit: (label: string, changes: Partial<GallerySetup>) => void;
   restoreSetup: (setup: GallerySetup) => void;
   setPreviewMode: (mode: PreviewMode) => void;
   setStepSize: (sliderInput: number[]) => void;
@@ -89,6 +96,11 @@ function restoredState(setup: GallerySetup, windowWidth: number) {
   const room = { id: 'gallery', walls: setup.walls, neighbors: [] };
   const roomLayout = { rooms: { gallery: room } };
   return {
+    lighting: setup.lighting,
+    entrance: setup.entrance,
+    tour: setup.tour,
+    viewpoints: setup.viewpoints,
+    cover: setup.cover,
     ...setup.dimensions,
     generated: true,
     activePresetId: setup.activePresetId,
@@ -109,7 +121,12 @@ function restoredState(setup: GallerySetup, windowWidth: number) {
 
 export function gallerySetupFrom(state: State): GallerySetup {
   return {
-    schemaVersion: 2,
+    lighting: state.lighting,
+    entrance: state.entrance,
+    tour: state.tour,
+    viewpoints: state.viewpoints,
+    cover: state.cover,
+    schemaVersion: 3,
     placements: state.placements,
     dimensions: { width: state.width, height: state.height, stepSize: state.stepSize },
     generatorSettings: state.generatorSettings,
@@ -120,192 +137,274 @@ export function gallerySetupFrom(state: State): GallerySetup {
   };
 }
 
-export const useStore = create<State & Actions>((set, get) => ({
-  windowWidth: 1920,
-  artworks: {},
-  ...restoredState(defaultGallerySetup(), 1920),
-  restoreSetup: (setup) => set((state) => restoredState(setup, state.windowWidth)),
-
-  setPreviewMode: (mode: PreviewMode) => set(() => ({ previewMode: mode })),
-
-  setFloorTexture: (textureId: string) => set(() => ({ floorTextureId: textureId })),
-
-  setStepSize: (sliderInput: number[]) =>
-    set((state) => {
-      const width = computeDimension(state.generatorSettings.width, sliderInput[0]);
-      const height = computeDimension(state.generatorSettings.height, sliderInput[0]);
-      const maxSize = Math.floor(30 / sliderInput[0]) * sliderInput[0];
-
+export const useStore = create<State & Actions>((write, get) => {
+  type Store = State & Actions;
+  function set(change: Partial<Store> | ((state: Store) => Partial<Store>), label?: string) {
+    write((state) => {
+      const patch = typeof change === 'function' ? change(state) : change;
+      const action =
+        label ??
+        (patch.walls !== undefined
+          ? 'Edit walls'
+          : patch.placements !== undefined
+          ? 'Arrange artwork'
+          : patch.floorTextureId !== undefined
+          ? 'Change floor'
+          : '');
+      if (!action || patch === state) return patch;
+      const before = gallerySetupFrom(state);
+      if (JSON.stringify(before) === JSON.stringify(gallerySetupFrom({ ...state, ...patch })))
+        return patch;
       return {
-        generatorSettings: { stepSize: sliderInput[0], width, height },
-        maxSize,
-      };
-    }),
-
-  setWidth: (sliderInput: number[]) =>
-    set((state) => ({
-      generatorSettings: { ...state.generatorSettings, width: sliderInput[0] },
-    })),
-  setHeight: (sliderInput: number[]) =>
-    set((state) => ({ generatorSettings: { ...state.generatorSettings, height: sliderInput[0] } })),
-
-  setWindowWidth: (width: number) =>
-    set((state) => ({
-      windowWidth: width,
-      squareSize: computeSquareSize(state.width, width),
-    })),
-
-  toggleSelectedWall: (wallId: string) =>
-    set((state) => {
-      const newWalls = { ...state.selectedWallIds };
-
-      if (newWalls[wallId]) {
-        delete newWalls[wallId];
-      } else {
-        newWalls[wallId] = true;
-      }
-
-      return {
-        selectedWallIds: newWalls,
-      };
-    }),
-
-  setWall: (wallId: string, wallData: TWall) =>
-    set((state) => replaceWalls(state, { [wallId]: wallData })),
-
-  setSelectedWall: (wallId: string) =>
-    set(() => ({
-      selectedWallIds: {
-        [wallId]: true,
-      },
-    })),
-
-  setWallTexture: (textureId: string) =>
-    set((state) => {
-      const replacements: Record<string, TWall> = {};
-      for (const id of Object.keys(state.selectedWallIds)) {
-        const wall = state.walls[id];
-        if (wall && wall.textureId !== textureId) replacements[id] = { ...wall, textureId };
-      }
-      return Object.keys(replacements).length ? replaceWalls(state, replacements) : state;
-    }),
-
-  handleGenerate: () => {
-    if (
-      get().placements.length &&
-      !window.confirm(
-        'Generate a new layout? Placed artwork will return to your library. Your image files will be kept.',
-      )
-    )
-      return;
-    set((state) => {
-      const roomLayout = computeWallRemoval(state.generatorSettings)[0];
-
-      return {
-        placements: [],
-        selectedPlacementId: null,
-        activeArtworkId: null,
-        artworkMessage: state.placements.length
-          ? 'Your artwork is back in the library, ready to hang.'
-          : '',
-        generated: true,
-        activePresetId: null,
-        ...state.generatorSettings,
-        squareSize: computeSquareSize(state.generatorSettings.width, state.windowWidth),
-        selectedWallIds: {},
-        roomLayout,
-        walls: layoutWalls(roomLayout),
+        ...patch,
+        past: [...state.past.slice(-49), { label: action, setup: before }],
+        future: [],
       };
     });
-  },
-
-  loadPreset: (presetId: string) => {
-    if (
-      get().placements.length &&
-      !window.confirm(
-        'Change the layout? Placed artwork will return to your library. Your image files will be kept.',
-      )
-    )
-      return;
-    set((state) => {
-      const preset = galleryPresets.find((candidate) => candidate.id === presetId);
-      if (!preset) return state;
-      const roomLayout = createPresetLayout(preset);
-      const dimensions = { width: preset.width, height: preset.height, stepSize: preset.stepSize };
+  }
+  function travel(backward: boolean) {
+    write((state) => {
+      const entries = backward ? state.past : state.future;
+      const entry = entries[entries.length - 1];
+      if (!entry) return state;
+      const reverse = { label: entry.label, setup: gallerySetupFrom(state) };
       return {
-        placements: [],
-        selectedPlacementId: null,
-        activeArtworkId: null,
-        artworkMessage: state.placements.length
-          ? 'Your artwork is back in the library, ready to hang.'
-          : '',
-        ...dimensions,
-        generatorSettings: dimensions,
-        maxSize: Math.floor(30 / preset.stepSize) * preset.stepSize,
-        generated: true,
-        activePresetId: preset.id,
-        roomLayout,
-        walls: layoutWalls(roomLayout),
-        selectedWallIds: {},
-        squareSize: computeSquareSize(preset.width, state.windowWidth),
+        ...restoredState(entry.setup, state.windowWidth),
+        previewMode: state.previewMode,
+        past: backward ? entries.slice(0, -1) : [...state.past, reverse],
+        future: backward ? [...state.future, reverse] : entries.slice(0, -1),
       };
     });
-  },
-  setArtworks: (items) =>
-    set({ artworks: Object.fromEntries(items.map((item) => [item.id, item])) }),
-  upsertArtwork: (item) => set((state) => ({ artworks: { ...state.artworks, [item.id]: item } })),
-  forgetArtwork: (id) =>
-    set((state) => ({
-      artworks: Object.fromEntries(Object.entries(state.artworks).filter(([key]) => key !== id)),
-      activeArtworkId: state.activeArtworkId === id ? null : state.activeArtworkId,
-    })),
-  chooseArtwork: (id) =>
-    set({
-      activeArtworkId: id,
-      selectedPlacementId: null,
-      artworkMessage: '',
-      ...(id ? { previewMode: '3d' as const } : {}),
-    }),
-  selectPlacement: (id) =>
-    set({ selectedPlacementId: id, activeArtworkId: null, artworkMessage: '' }),
-  setArtworkMessage: (message) => set({ artworkMessage: message }),
-  placeArtwork: (artworkId, anchor) =>
-    set((state) => {
-      const artwork = state.artworks[artworkId];
-      if (!artwork) return { artworkMessage: 'This artwork is unavailable. Refresh your library.' };
-      if (state.placements.length >= 200)
-        return { artworkMessage: 'This gallery can hold up to 200 artwork placements.' };
-      const placement: ArtworkPlacement = {
-        id: crypto.randomUUID(),
-        artworkId,
-        ...anchor,
-        ...artworkDisplaySize(artwork),
-      };
-      const issue = placementIssue(placement, state.walls);
-      if (issue) return { artworkMessage: issue };
-      return {
-        placements: [...state.placements, placement],
-        selectedPlacementId: placement.id,
-        activeArtworkId: null,
-        artworkMessage: 'Artwork hung. Select it to adjust its position or size.',
-      };
-    }),
-  updatePlacement: (id, changes) =>
-    set((state) => {
-      const current = state.placements.find((item) => item.id === id);
-      if (!current) return state;
-      const placement = { ...current, ...changes, id: current.id, artworkId: current.artworkId };
-      const issue = placementIssue(placement, state.walls);
-      if (issue) return { artworkMessage: issue };
-      return {
-        placements: state.placements.map((item) => (item.id === id ? placement : item)),
+  }
+  return {
+    past: [],
+    future: [],
+    undo: () => travel(true),
+    redo: () => travel(false),
+    edit: (label, changes) =>
+      set((state) => {
+        const setup = { ...gallerySetupFrom(state), ...changes };
+        const document = restoredState(setup, state.windowWidth);
+        return {
+          ...document,
+          selectedWallIds: Object.fromEntries(
+            Object.keys(state.selectedWallIds)
+              .filter((id) => document.walls[id])
+              .map((id) => [id, true]),
+          ),
+          selectedPlacementId: setup.placements.some((p) => p.id === state.selectedPlacementId)
+            ? state.selectedPlacementId
+            : null,
+        };
+      }, label),
+
+    windowWidth: 1920,
+    artworks: {},
+    ...restoredState(defaultGallerySetup(), 1920),
+    restoreSetup: (setup) =>
+      write((state) => ({ ...restoredState(setup, state.windowWidth), past: [], future: [] })),
+
+    setPreviewMode: (mode: PreviewMode) => set(() => ({ previewMode: mode })),
+
+    setFloorTexture: (textureId: string) => set(() => ({ floorTextureId: textureId })),
+
+    setStepSize: (sliderInput: number[]) =>
+      set((state) => {
+        const width = computeDimension(state.generatorSettings.width, sliderInput[0]);
+        const height = computeDimension(state.generatorSettings.height, sliderInput[0]);
+        const maxSize = Math.floor(30 / sliderInput[0]) * sliderInput[0];
+
+        return {
+          generatorSettings: { stepSize: sliderInput[0], width, height },
+          maxSize,
+        };
+      }),
+
+    setWidth: (sliderInput: number[]) =>
+      set((state) => ({
+        generatorSettings: { ...state.generatorSettings, width: sliderInput[0] },
+      })),
+    setHeight: (sliderInput: number[]) =>
+      set((state) => ({
+        generatorSettings: { ...state.generatorSettings, height: sliderInput[0] },
+      })),
+
+    setWindowWidth: (width: number) =>
+      set((state) => ({
+        windowWidth: width,
+        squareSize: computeSquareSize(state.width, width),
+      })),
+
+    toggleSelectedWall: (wallId: string) =>
+      set((state) => {
+        const newWalls = { ...state.selectedWallIds };
+
+        if (newWalls[wallId]) {
+          delete newWalls[wallId];
+        } else {
+          newWalls[wallId] = true;
+        }
+
+        return {
+          selectedWallIds: newWalls,
+        };
+      }),
+
+    setWall: (wallId: string, wallData: TWall) =>
+      set((state) => replaceWalls(state, { [wallId]: wallData })),
+
+    setSelectedWall: (wallId: string) =>
+      set(() => ({
+        selectedWallIds: {
+          [wallId]: true,
+        },
+      })),
+
+    setWallTexture: (textureId: string) =>
+      set((state) => {
+        const replacements: Record<string, TWall> = {};
+        for (const id of Object.keys(state.selectedWallIds)) {
+          const wall = state.walls[id];
+          if (wall && (wall.textureId !== textureId || wall.front || wall.back))
+            replacements[id] = { ...wall, textureId, front: undefined, back: undefined };
+        }
+        return Object.keys(replacements).length ? replaceWalls(state, replacements) : state;
+      }),
+
+    handleGenerate: () => {
+      if (
+        get().placements.length &&
+        !window.confirm(
+          'Generate a new layout? Placed artwork will return to your library. Your image files will be kept.',
+        )
+      )
+        return;
+      set((state) => {
+        const roomLayout = computeWallRemoval(state.generatorSettings)[0];
+
+        return {
+          tour: undefined,
+          viewpoints: undefined,
+          entrance: undefined,
+          cover: undefined,
+          placements: [],
+          selectedPlacementId: null,
+          activeArtworkId: null,
+          artworkMessage: state.placements.length
+            ? 'Your artwork is back in the library, ready to hang.'
+            : '',
+          generated: true,
+          activePresetId: null,
+          ...state.generatorSettings,
+          squareSize: computeSquareSize(state.generatorSettings.width, state.windowWidth),
+          selectedWallIds: {},
+          roomLayout,
+          walls: layoutWalls(roomLayout),
+        };
+      });
+    },
+
+    loadPreset: (presetId: string) => {
+      if (
+        get().placements.length &&
+        !window.confirm(
+          'Change the layout? Placed artwork will return to your library. Your image files will be kept.',
+        )
+      )
+        return;
+      set((state) => {
+        const preset = galleryPresets.find((candidate) => candidate.id === presetId);
+        if (!preset) return state;
+        const roomLayout = createPresetLayout(preset);
+        const dimensions = {
+          width: preset.width,
+          height: preset.height,
+          stepSize: preset.stepSize,
+        };
+        return {
+          tour: undefined,
+          viewpoints: undefined,
+          entrance: undefined,
+          cover: undefined,
+          placements: [],
+          selectedPlacementId: null,
+          activeArtworkId: null,
+          artworkMessage: state.placements.length
+            ? 'Your artwork is back in the library, ready to hang.'
+            : '',
+          ...dimensions,
+          generatorSettings: dimensions,
+          maxSize: Math.floor(30 / preset.stepSize) * preset.stepSize,
+          generated: true,
+          activePresetId: preset.id,
+          roomLayout,
+          walls: layoutWalls(roomLayout),
+          selectedWallIds: {},
+          squareSize: computeSquareSize(preset.width, state.windowWidth),
+        };
+      });
+    },
+    setArtworks: (items) =>
+      set({ artworks: Object.fromEntries(items.map((item) => [item.id, item])) }),
+    upsertArtwork: (item) => set((state) => ({ artworks: { ...state.artworks, [item.id]: item } })),
+    forgetArtwork: (id) =>
+      set((state) => ({
+        artworks: Object.fromEntries(Object.entries(state.artworks).filter(([key]) => key !== id)),
+        activeArtworkId: state.activeArtworkId === id ? null : state.activeArtworkId,
+        past: state.past.filter((entry) => !entry.setup.placements.some((p) => p.artworkId === id)),
+        future: state.future.filter(
+          (entry) => !entry.setup.placements.some((p) => p.artworkId === id),
+        ),
+      })),
+    chooseArtwork: (id) =>
+      set({
+        activeArtworkId: id,
+        selectedPlacementId: null,
         artworkMessage: '',
-      };
-    }),
-  removePlacement: (id) =>
-    set((state) => ({
-      placements: state.placements.filter((item) => item.id !== id),
-      selectedPlacementId: null,
-      artworkMessage: 'Removed from this wall. The artwork is still in your library.',
-    })),
-}));
+        ...(id ? { previewMode: '3d' as const } : {}),
+      }),
+    selectPlacement: (id) =>
+      set({ selectedPlacementId: id, activeArtworkId: null, artworkMessage: '' }),
+    setArtworkMessage: (message) => set({ artworkMessage: message }),
+    placeArtwork: (artworkId, anchor) =>
+      set((state) => {
+        const artwork = state.artworks[artworkId];
+        if (!artwork)
+          return { artworkMessage: 'This artwork is unavailable. Refresh your library.' };
+        if (state.placements.length >= 200)
+          return { artworkMessage: 'This gallery can hold up to 200 artwork placements.' };
+        const placement: ArtworkPlacement = {
+          id: crypto.randomUUID(),
+          artworkId,
+          ...anchor,
+          ...artworkDisplaySize(artwork),
+        };
+        const issue = placementIssue(placement, state.walls);
+        if (issue) return { artworkMessage: issue };
+        return {
+          placements: [...state.placements, placement],
+          selectedPlacementId: placement.id,
+          activeArtworkId: null,
+          artworkMessage: 'Artwork hung. Select it to adjust its position or size.',
+        };
+      }),
+    updatePlacement: (id, changes) =>
+      set((state) => {
+        const current = state.placements.find((item) => item.id === id);
+        if (!current) return state;
+        const placement = { ...current, ...changes, id: current.id, artworkId: current.artworkId };
+        const issue = placementIssue(placement, state.walls);
+        if (issue) return { artworkMessage: issue };
+        return {
+          placements: state.placements.map((item) => (item.id === id ? placement : item)),
+          artworkMessage: '',
+        };
+      }),
+    removePlacement: (id) =>
+      set((state) => ({
+        placements: state.placements.filter((item) => item.id !== id),
+        selectedPlacementId: null,
+        artworkMessage: 'Removed from this wall. The artwork is still in your library.',
+      })),
+  };
+});

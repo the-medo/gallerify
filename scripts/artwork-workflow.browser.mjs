@@ -32,7 +32,7 @@ const server = await createServer({
 });
 let browser;
 await mkdir(resolve('logs'), { recursive: true });
-try {
+async function run() {
   await server.listen();
   browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
@@ -95,6 +95,24 @@ try {
   console.log(
     'Uploaded ten portrait/landscape images; a lost upload response retries without duplicates.',
   );
+  if (process.argv.includes('--studio')) {
+    const { verifyStudio } = await import('./studio.browser.mjs');
+    try {
+      await verifyStudio({ page, browser, origin });
+    } catch (error) {
+      console.error(
+        (
+          await page
+            .locator('dialog[open]')
+            .first()
+            .ariaSnapshot()
+            .catch(() => '')
+        ).slice(-4500),
+      );
+      throw error;
+    }
+    return;
+  }
   for (let i = 0; i < 10; i++) {
     await page.getByRole('button', { name: `Hang Study ${i + 1}`, exact: true }).click();
     await page.getByRole('button', { name: 'Hang on this wall', exact: true }).click();
@@ -340,6 +358,9 @@ try {
   console.log(
     'Layout replacement confirmation, touch placement, walking, inspection, and narrow-screen layout verified.',
   );
+}
+try {
+  await run();
 } finally {
   await browser?.close();
   await server.close();

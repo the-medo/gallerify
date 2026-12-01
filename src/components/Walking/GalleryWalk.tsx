@@ -1,4 +1,5 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { navigation } from '../../utils/navigation.ts';
+import { Suspense, useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { Canvas, events } from '@react-three/fiber';
 import { Cross2Icon, ResetIcon } from '@radix-ui/react-icons';
 import type { ExhibitionScene } from '../../lib/publication.ts';
@@ -41,6 +42,36 @@ export default function GalleryWalk({
   const [mouseLookError, setMouseLookError] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
 
+  const nav = useMemo(() => navigation(setup), [setup]);
+  const [stop, setStop] = useState<number | null>(null);
+  const [running, setRunning] = useState(false),
+    [arrived, setArrived] = useState(false);
+  const [reduced, setReduced] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const stops = setup.tour ?? [];
+  const current = stop === null ? null : stops[stop];
+  const view = useMemo(() => (current ? nav.stopView(current) : null), [nav, current]);
+  const pause = useCallback(() => setRunning(false), []);
+  const arrive = useCallback(() => setArrived(true), []);
+  const jump = (index: number) => {
+    setStop(index);
+    setArrived(false);
+    setRunning(true);
+  };
+  useEffect(() => {
+    if (!current || stop === null || !running || !arrived) return;
+    const timer = window.setTimeout(() => {
+      if (stop + 1 < stops.length) {
+        setArrived(false);
+        setStop(stop + 1);
+      } else {
+        setRunning(false);
+        setStop(null);
+      }
+    }, current.seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [current, stop, running, arrived, stops.length]);
   useEffect(() => {
     const modal = dialog.current!;
     const previousFocus =
@@ -106,9 +137,6 @@ export default function GalleryWalk({
             canvas.current = gl.domElement;
           }}
         >
-          <color attach="background" args={['#eae2d2']} />
-          <hemisphereLight args={['#fffaf0', '#b7a58a', 2.4]} />
-          <directionalLight position={[4, 8, 3]} intensity={1.2} />
           <Suspense fallback={null}>
             <GalleryScene
               slug={slug}
@@ -116,11 +144,19 @@ export default function GalleryWalk({
               artworks={artworks}
               onArtworkClick={(id) => {
                 const placement = setup.placements.find((item) => item.id === id);
-                if (placement) setInspectedId(placement.artworkId);
+                if (placement) {
+                  pause();
+                  setInspectedId(placement.artworkId);
+                }
               }}
             />
             <WalkingCamera
               setup={setup}
+              nav={nav}
+              tourView={running ? view : null}
+              reduced={reduced}
+              onArrive={arrive}
+              onManual={pause}
               input={input}
               restart={restart}
               onReady={onReady}
@@ -143,7 +179,10 @@ export default function GalleryWalk({
             <select
               aria-label="Inspect artwork"
               value=""
-              onChange={(event) => setInspectedId(event.target.value)}
+              onChange={(event) => {
+                pause();
+                setInspectedId(event.target.value);
+              }}
             >
               <option value="">Inspect artwork…</option>
               {Array.from(new Set(setup.placements.map((item) => item.artworkId))).map((id) => (
@@ -156,7 +195,11 @@ export default function GalleryWalk({
           <button
             type="button"
             className="walk-restart"
-            onClick={() => setRestart((value) => value + 1)}
+            onClick={() => {
+              pause();
+              setStop(null);
+              setRestart((value) => value + 1);
+            }}
             disabled={!ready}
           >
             <ResetIcon /> Back to entrance
@@ -167,6 +210,58 @@ export default function GalleryWalk({
         </div>
       </header>
 
+      {stops.length > 0 && (
+        <aside className="tour-controls">
+          {stop === null ? (
+            <button
+              disabled={!ready || !stops.every((s) => nav.stopView(s))}
+              onClick={() => jump(0)}
+            >
+              Start tour
+            </button>
+          ) : (
+            <>
+              <span aria-live="polite">
+                {stop + 1} / {stops.length} ·{' '}
+                {current?.caption ||
+                  artworks[
+                    setup.placements.find((p) => p.id === current?.placementId)?.artworkId ?? ''
+                  ]?.title}
+              </span>
+              <button disabled={stop === 0} onClick={() => jump(stop - 1)}>
+                Previous stop
+              </button>
+              <button
+                onClick={() => {
+                  setArrived(false);
+                  setRunning(!running);
+                }}
+              >
+                {running ? 'Pause tour' : 'Resume tour'}
+              </button>
+              <button disabled={stop === stops.length - 1} onClick={() => jump(stop + 1)}>
+                Next stop
+              </button>
+              <button
+                onClick={() => {
+                  pause();
+                  setStop(null);
+                }}
+              >
+                Exit tour
+              </button>
+            </>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              checked={reduced}
+              onChange={(e) => setReduced(e.target.checked)}
+            />
+            Reduced motion
+          </label>
+        </aside>
+      )}
       {!ready && (
         <div className="walk-loading" role="status">
           Opening gallery…

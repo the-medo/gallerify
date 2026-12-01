@@ -1,3 +1,4 @@
+import type { Frame } from './studio.ts';
 export type DisplayArtwork = {
   id: string;
   title: string;
@@ -24,6 +25,8 @@ export type ArtworkDetails = Pick<
 // u is measured from the anchor wall's start, in meters along its line. It may
 // extend onto a contiguous segment. Side determines the outward face, not u.
 export type ArtworkPlacement = {
+  frame?: Frame;
+  spotlight?: { intensity: number; beam: number };
   id: string;
   artworkId: string;
   wallId: string;

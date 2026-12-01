@@ -35,8 +35,6 @@ export default function Preview3d({ paused = false }: { paused?: boolean }) {
       dpr={[1, 2]}
       frameloop={paused ? 'never' : 'always'}
     >
-      <ambientLight intensity={Math.PI * 0.4} />
-      <pointLight castShadow position={[1, 4, 1]} decay={0} intensity={Math.PI * 0.3} />
       <GalleryScene
         setup={setup}
         artworks={artworks}

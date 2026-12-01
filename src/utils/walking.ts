@@ -1,5 +1,5 @@
 import type { WallMap } from './types.ts';
-import { getWallDimensions, WALL_THICKNESS } from './wallGeometry.ts';
+import { solidIntervals, WALL_THICKNESS } from './wallGeometry.ts';
 
 export const EYE_HEIGHT = 1.6;
 export const WALK_SPEED = 2.4;
@@ -11,17 +11,21 @@ export type WalkSpace = { width: number; height: number; obstacles: WalkBounds[]
 
 // Use the rendered wall extents, including junctions and end caps.
 export function createWalkSpace(walls: WallMap, width: number, height: number): WalkSpace {
-  const obstacles = Object.values(walls).map((wall) => {
-    const { length, center } = getWallDimensions(wall, walls);
-    const horizontal = wall.line.start.y === wall.line.end.y;
-    const halfX = (horizontal ? length : WALL_THICKNESS) / 2;
-    const halfZ = (horizontal ? WALL_THICKNESS : length) / 2;
-    return {
-      minX: center.x - width / 2 - halfX,
-      maxX: center.x - width / 2 + halfX,
-      minZ: center.y - height / 2 - halfZ,
-      maxZ: center.y - height / 2 + halfZ,
-    };
+  const obstacles = Object.values(walls).flatMap((wall) => {
+    const { start, end } = wall.line;
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    const dx = (end.x - start.x) / length,
+      dz = (end.y - start.y) / length;
+    return solidIntervals(wall, walls).map((span) => {
+      const mid = (span.start + span.end) / 2,
+        half = (span.end - span.start) / 2,
+        thickness = (wall.thickness ?? WALL_THICKNESS) / 2;
+      const x = start.x + dx * mid - width / 2,
+        z = start.y + dz * mid - height / 2;
+      const halfX = dx ? half : thickness,
+        halfZ = dz ? half : thickness;
+      return { minX: x - halfX, maxX: x + halfX, minZ: z - halfZ, maxZ: z + halfZ };
+    });
   });
   return { width, height, obstacles };
 }
@@ -49,7 +53,14 @@ export function getWalkEntrance(space: WalkSpace, stepSize: number): WalkPositio
     candidates.push({ x: x - space.width / 2, z });
   }
   candidates.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
-  return candidates.find((position) => canWalkAt(position, space))!;
+  const first = candidates.find((position) => canWalkAt(position, space));
+  if (first) return first;
+  for (let j = 0.25; j < space.height; j += 0.25)
+    for (let i = 0.25; i < space.width; i += 0.25) {
+      const point = { x: i - space.width / 2, z: space.height / 2 - j };
+      if (canWalkAt(point, space)) return point;
+    }
+  return { x: 0, z: 0 }; // Callers check clearance before enabling Play.
 }
 
 export function moveWalker(

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { canWalkAt, createWalkSpace, getWalkEntrance } from '../../utils/walking.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { gallerySetupFrom, useStore } from '../../store/store.ts';
 import Preview2d from './Preview2d.tsx';
 import Preview3d from './Preview3d.tsx';
@@ -25,6 +26,13 @@ export default function Preview({
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const activePresetId = useStore((state) => state.activePresetId);
+  const walls = useStore((s) => s.walls),
+    entrance = useStore((s) => s.entrance),
+    stepSize = useStore((s) => s.stepSize);
+  const valid = useMemo(() => {
+    const space = createWalkSpace(walls, width, height);
+    return canWalkAt(entrance ?? getWalkEntrance(space, stepSize), space);
+  }, [walls, width, height, entrance, stepSize]);
   const activePreset = galleryPresets.find((preset) => preset.id === activePresetId);
   const viewport = useRef<HTMLDivElement>(null);
   const [walking, setWalking] = useState(false);
@@ -56,6 +64,8 @@ export default function Preview({
             type="button"
             className="play-gallery-button"
             onClick={() => setWalking(true)}
+            disabled={!valid}
+            title={valid ? undefined : 'Choose a clear entrance in the floor plan'}
             aria-haspopup="dialog"
           >
             <PlayIcon /> Play
