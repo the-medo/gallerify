@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { defaultGallerySetup, migrateGallerySetup } from '../src/lib/gallery.ts';
+import { defaultGallerySetup, migrateGallerySetup, type GallerySetup } from '../src/lib/gallery.ts';
 import { wallKeyFromLine } from '../src/utils/types.ts';
+import { wallIssue } from '../src/utils/wallGeometry.ts';
 import { placementIssue } from '../src/utils/artworkGeometry.ts';
 
 export const galleryMigration = `
@@ -25,10 +26,29 @@ const dimensions = z
   .refine(({ width, height, stepSize }) =>
     [width, height].every((side) => side >= 2 * stepSize && side % stepSize === 0),
   );
-const coordinate = z.int().min(0).max(30);
+const coordinate = z.number().min(0).max(30);
 const point = z.object({ x: coordinate, y: coordinate });
 const textureId = z.string().regex(/^[1-8]$/);
+const finish = z.union([
+  z.object({ color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
+  z.object({ textureId }),
+]);
+const view = z.object({
+  x: z.number().min(-200).max(200),
+  z: z.number().min(-200).max(200),
+  y: z.number().min(-50).max(200),
+  yaw: z.number().min(-1000).max(1000),
+  pitch: z.number().min(-1.58).max(1.58),
+});
 const wall = z.object({
+  height: z.number().min(1).max(6).optional(),
+  thickness: z.number().min(0.1).max(0.6).optional(),
+  front: finish.optional(),
+  back: finish.optional(),
+  openings: z
+    .array(z.object({ start: coordinate, end: coordinate }))
+    .max(30)
+    .optional(),
   id: z.string().max(40),
   line: z.object({ start: point, end: point }),
   doors: z.boolean(),
@@ -39,47 +59,96 @@ const update = z.object({
   revision: z.int().positive(),
   setup: z
     .object({
-      schemaVersion: z.literal(2).default(2),
+      schemaVersion: z
+        .union([z.literal(2), z.literal(3)])
+        .default(2)
+        .transform(() => 3 as const),
       placements: z
         .array(
           z.object({
             id: z.uuid(),
             artworkId: z.uuid(),
+            frame: z
+              .object({
+                style: z.enum(['none', 'black', 'white', 'wood']),
+                thickness: z.number().min(0).max(0.1),
+                depth: z.number().min(0).max(0.1),
+                mount: z.number().min(0).max(0.2),
+              })
+              .optional(),
+            spotlight: z
+              .object({ intensity: z.number().min(0).max(10), beam: z.number().min(0.15).max(1.3) })
+              .optional(),
             wallId: z.string().max(40),
             side: z.union([z.literal(1), z.literal(-1)]),
             u: z.number().min(-30).max(30),
-            elevation: z.number().min(0).max(3),
+            elevation: z.number().min(0).max(6),
             width: z.number().min(0.05).max(30),
-            height: z.number().min(0.05).max(3),
+            height: z.number().min(0.05).max(6),
           }),
         )
         .max(200)
         .default([]),
-      dimensions,
+      dimensions: z.object({
+        width: z.number().min(4).max(30),
+        height: z.number().min(4).max(30),
+        stepSize: z.int().min(2).max(10),
+      }),
+      lighting: z
+        .object({
+          mood: z.enum(['neutral', 'warm', 'dramatic']),
+          brightness: z.number().min(0.2).max(2),
+          warmth: z.number().min(0).max(1),
+          quality: z.enum(['standard', 'high']),
+        })
+        .optional(),
+      entrance: z
+        .object({ x: z.number().min(-15).max(15), z: z.number().min(-15).max(15) })
+        .optional(),
+      tour: z
+        .array(
+          z.object({
+            placementId: z.uuid(),
+            caption: z.string().max(500),
+            seconds: z.number().min(1).max(30),
+            view: view.optional(),
+            anchor: z.string().max(300).optional(),
+          }),
+        )
+        .max(200)
+        .optional(),
+      viewpoints: z
+        .array(z.object({ id: z.uuid(), name: z.string().trim().min(1).max(80), view }))
+        .max(30)
+        .optional(),
+      cover: z
+        .object({
+          id: z.uuid(),
+          jpeg: z
+            .string()
+            .max(600000)
+            .regex(/^[a-zA-Z0-9+/]+=*$/),
+        })
+        .optional(),
       generatorSettings: dimensions,
       activePresetId: z.string().max(80).nullable(),
       previewMode: z.enum(['2d', '3d']),
       walls: z.array(wall).min(1).max(480),
       floorTextureId: textureId,
     })
-    .refine(
-      ({ walls, placements, dimensions: { width, height, stepSize } }) =>
+    .refine(({ walls, placements, dimensions: { width, height } }) => {
+      const map = Object.fromEntries(walls.map((w) => [w.id, w]));
+      return (
         new Set(placements.map((item) => item.id)).size === placements.length &&
-        placements.every(
-          (item) => !placementIssue(item, Object.fromEntries(walls.map((wall) => [wall.id, wall]))),
+        new Set(walls.map((w) => w.id)).size === walls.length &&
+        walls.every(
+          (w) =>
+            (/^wall-[0-9]+;[0-9]+-[0-9]+;[0-9]+$/.test(w.id) || z.uuid().safeParse(w.id).success) &&
+            !wallIssue(w, width, height, walls),
         ) &&
-        new Set(walls.map((item) => item.id)).size === walls.length &&
-        walls.every(({ id, line }) => {
-          const { start, end } = line;
-          return (
-            id === wallKeyFromLine(line) &&
-            [start, end].every(
-              ({ x, y }) => x <= width && y <= height && x % stepSize === 0 && y % stepSize === 0,
-            ) &&
-            Math.hypot(end.x - start.x, end.y - start.y) === stepSize
-          );
-        }),
-    ),
+        placements.every((p) => !placementIssue(p, map))
+      );
+    }),
 });
 
 export const gallerySetupSchema = update.shape.setup;
@@ -98,7 +167,7 @@ export async function readBody(request: IncomingMessage, response: ServerRespons
   let bytes = 0;
   for await (const chunk of request) {
     bytes += chunk.length;
-    if (bytes > 128 * 1024) {
+    if (bytes > 1024 * 1024) {
       json(response, 413, { message: 'Gallery setup is too large.' });
       return;
     }
@@ -194,8 +263,37 @@ export async function handleGalleries(
   return json(response, result.status, result.body);
 
   function save(): { status: number; body: unknown } {
-    if (!database.prepare('SELECT id FROM gallery WHERE ownerId = ? AND id = ?').get(ownerId, id))
-      return { status: 404, body: { message: 'Gallery not found.' } };
+    const existing = database
+      .prepare('SELECT setup FROM gallery WHERE ownerId = ? AND id = ?')
+      .get(ownerId, id);
+    if (!existing) return { status: 404, body: { message: 'Gallery not found.' } };
+    const serialized = JSON.stringify(setup);
+    // A tab opened before the studio upgrade may silently omit frames, openings and tours.
+    const clientVersion = (body as { setup: { schemaVersion?: number } }).setup.schemaVersion ?? 2;
+    if (clientVersion < 3 && serialized !== existing.setup) {
+      const previous = JSON.parse(String(existing.setup)) as GallerySetup;
+      const usesStudio =
+        previous.lighting ||
+        previous.entrance ||
+        previous.tour?.length ||
+        previous.viewpoints?.length ||
+        previous.cover ||
+        previous.walls.some(
+          (w) =>
+            w.height ||
+            w.thickness ||
+            w.front ||
+            w.back ||
+            w.openings?.length ||
+            w.id !== wallKeyFromLine(w.line),
+        ) ||
+        previous.placements?.some((p) => p.frame || p.spotlight);
+      if (usesStudio)
+        return {
+          status: 409,
+          body: { message: 'This gallery uses newer studio controls. Reload before editing.' },
+        };
+    }
     for (const placement of setup.placements) {
       const artwork = database
         .prepare('SELECT pixelWidth, pixelHeight FROM artwork WHERE id = ? AND ownerId = ?')
@@ -217,7 +315,7 @@ export async function handleGalleries(
           },
         };
     }
-    const serialized = JSON.stringify(setup);
+
     const saved = database
       .prepare(
         'UPDATE gallery SET name = ?, setup = ?, revision = revision + 1, updatedAt = ? WHERE ownerId = ? AND id = ? AND revision = ? RETURNING revision, updatedAt',

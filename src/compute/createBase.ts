@@ -1,4 +1,10 @@
-import { TGridLayout, TLineMap, TPoint, pointKey, TPointMap } from '../utils/types.ts';
+import {
+  type TGridLayout,
+  type TLineMap,
+  type TPoint,
+  pointKey,
+  type TPointMap,
+} from '../utils/types.ts';
 
 export interface CreateBaseProps {
   stepSize: number;

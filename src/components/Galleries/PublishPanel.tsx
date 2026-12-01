@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { navigation } from '../../utils/navigation.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { galleries, galleryError } from '../../lib/gallery-client.ts';
 import {
   displayedArtwork,
@@ -24,6 +25,7 @@ function comparable(value: unknown): string {
     entry && typeof entry === 'object' && !Array.isArray(entry)
       ? Object.fromEntries(
           Object.keys(entry)
+            .filter((key) => key !== 'schemaVersion')
             .sort()
             .map((key) => [key, entry[key]]),
         )
@@ -70,6 +72,23 @@ export default function PublishPanel({
   const visitorUrl = status?.live ? window.location.origin + '/g/' + status.slug : '';
   const settings = { ...details, title: details.title.trim() || name.trim() || 'Untitled gallery' };
   const ids = [...new Set(setup.placements.map((p) => p.artworkId))];
+  const issues = useMemo(() => {
+    const issues: string[] = [];
+    if (visible && setup.placements.length) {
+      const nav = navigation(setup);
+      if (!nav.valid) issues.push('Move the entrance onto clear floor space.');
+      const blocked = setup.placements.filter((p) => !nav.viewFor(p));
+      if (blocked.length)
+        issues.push(
+          'No reachable view for ' +
+            [...new Set(blocked.map((p) => library[p.artworkId]?.title ?? 'Artwork'))].join(', ') +
+            '. Move the work or open a path.',
+        );
+      const broken = setup.tour?.findIndex((st) => !nav.stopView(st)) ?? -1;
+      if (broken >= 0) issues.push('Repair tour stop ' + (broken + 1) + ' in Studio tools.');
+    }
+    return issues;
+  }, [visible, setup, library]);
   const changed =
     visible &&
     status?.live &&
@@ -202,11 +221,16 @@ export default function PublishPanel({
                 />
               </label>
             </details>
+            {issues.map((text) => (
+              <p key={text} role="alert">
+                {text}
+              </p>
+            ))}
             {!ids.length && <p>Hang an artwork to publish your exhibition.</p>}
             <button
               className="library-create"
               type="submit"
-              disabled={!ids.length || (!!status.live && !changed)}
+              disabled={!!issues.length || !ids.length || (!!status.live && !changed)}
             >
               {status.live ? 'Publish changes' : 'Publish exhibition'}
             </button>

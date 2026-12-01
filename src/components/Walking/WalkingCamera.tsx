@@ -1,14 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import type { Viewpoint } from '../../lib/studio.ts';
+import type { navigation } from '../../utils/navigation.ts';
+import { tourLeg } from '../../utils/tour.ts';
+import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { ExhibitionScene } from '../../lib/publication.ts';
-import {
-  createWalkSpace,
-  EYE_HEIGHT,
-  getWalkEntrance,
-  moveWalker,
-  WALK_SPEED,
-} from '../../utils/walking.ts';
+import { EYE_HEIGHT, moveWalker, WALK_SPEED } from '../../utils/walking.ts';
 
 export type WalkDirection = 'forward' | 'backward' | 'left' | 'right';
 export type WalkInput = MutableRefObject<Set<WalkDirection>>;
@@ -27,13 +24,22 @@ const movementKeys = new Set([
 ]);
 
 export default function WalkingCamera({
-  setup,
+  nav,
+  tourView,
+  reduced,
+  onManual,
+  onArrive,
   input,
   restart,
   onReady,
   enabled = true,
 }: {
   setup: ExhibitionScene;
+  nav: ReturnType<typeof navigation>;
+  tourView: Viewpoint | null;
+  reduced: boolean;
+  onManual: () => void;
+  onArrive: () => void;
   input: WalkInput;
   restart: number;
   onReady: () => void;
@@ -41,27 +47,38 @@ export default function WalkingCamera({
 }) {
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
-  const {
-    walls,
-    dimensions: { width, height, stepSize },
-  } = setup;
-  const space = useMemo(
-    () => createWalkSpace(Object.fromEntries(walls.map((wall) => [wall.id, wall])), width, height),
-    [walls, width, height],
+  const { space, entrance } = nav;
+  const motion = useRef<{ leg: ReturnType<typeof tourLeg>; elapsed: number; done: boolean } | null>(
+    null,
   );
   const keys = useRef(new Set<string>());
   const look = useRef({ yaw: 0, pitch: 0 });
 
   useEffect(() => {
-    const entrance = getWalkEntrance(space, stepSize);
     camera.position.set(entrance.x, EYE_HEIGHT, entrance.z);
     camera.rotation.set(0, 0, 0, 'YXZ');
     look.current = { yaw: 0, pitch: 0 };
     keys.current.clear();
     input.current.clear();
     onReady();
-  }, [camera, space, stepSize, restart, input, onReady]);
+  }, [camera, entrance, restart, input, onReady]);
 
+  useEffect(() => {
+    motion.current = null;
+    if (!tourView) return;
+    const start = {
+      x: camera.position.x,
+      z: camera.position.z,
+      y: camera.position.y,
+      ...look.current,
+    };
+    const route = nav.path(start, tourView);
+    if (!route) {
+      onManual();
+      return;
+    }
+    motion.current = { leg: tourLeg(start, tourView, route), elapsed: 0, done: false };
+  }, [nav, tourView, camera, onManual]);
   useEffect(() => {
     if (!enabled) {
       keys.current.clear();
@@ -76,11 +93,13 @@ export default function WalkingCamera({
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (!movementKeys.has(event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
+      onManual();
       event.preventDefault();
       keys.current.add(event.code);
     };
     const onKeyUp = (event: KeyboardEvent) => keys.current.delete(event.code);
     const turn = (dx: number, dy: number) => {
+      onManual();
       look.current.yaw -= dx * 0.0025;
       look.current.pitch = Math.max(-1.3, Math.min(1.3, look.current.pitch - dy * 0.0025));
     };
@@ -126,11 +145,29 @@ export default function WalkingCamera({
       canvas.removeEventListener('lostpointercapture', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [canvas, input, enabled]);
+  }, [canvas, input, enabled, onManual]);
 
   useFrame((_, delta) => {
     if (!enabled) return;
     const elapsed = Math.min(delta, 0.05);
+    if (tourView && input.current.size) {
+      onManual();
+      return;
+    }
+    const active = motion.current;
+    if (tourView && active) {
+      if (active.done) return;
+      active.elapsed = reduced ? active.leg.duration : active.elapsed + elapsed;
+      const p = active.leg.sample(active.elapsed);
+      camera.position.set(p.x, p.y, p.z);
+      camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+      look.current = { yaw: p.yaw, pitch: p.pitch };
+      if (active.elapsed >= active.leg.duration) {
+        active.done = true;
+        onArrive();
+      }
+      return;
+    }
     const pressed = (...codes: string[]) => codes.some((code) => keys.current.has(code));
     const forward =
       Number(pressed('KeyW', 'ArrowUp') || input.current.has('forward')) -

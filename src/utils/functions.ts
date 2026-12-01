@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomMap, TPoint, TRoom, TWall, wallKey } from './types.ts';
+import { type RoomMap, type TPoint, type TRoom, type TWall, wallKey } from './types.ts';
 
 export function calculateAngle(start: TPoint, end: TPoint): number {
   const startVec = new THREE.Vector2(start.x, start.y);

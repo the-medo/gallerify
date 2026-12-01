@@ -1,18 +1,18 @@
 import {
   lineKey,
-  TLineMap,
+  type TLineMap,
   pointKey,
-  TPointMap,
+  type TPointMap,
   roomKey,
-  TRoomLayout,
-  RoomMap,
-  TLine,
-  TPoint,
-  TWall,
+  type TRoomLayout,
+  type RoomMap,
+  type TLine,
+  type TPoint,
+  type TWall,
   wallKeyFromLine,
-  WallMap,
+  type WallMap,
 } from '../utils/types.ts';
-import { CreateBaseProps } from './createBase.ts';
+import { type CreateBaseProps } from './createBase.ts';
 
 const checkPoint = (x: number, y: number, pointMap: TPointMap): TPoint => {
   const key = pointKey({ x, y });

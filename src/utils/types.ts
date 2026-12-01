@@ -10,7 +10,13 @@ export type TLine = {
   end: TPoint;
 };
 
+export type Finish = { textureId: string } | { color: string };
 export type TWall = {
+  height?: number;
+  thickness?: number;
+  openings?: { start: number; end: number }[];
+  front?: Finish;
+  back?: Finish;
   id: string;
   line: TLine;
   doors: boolean;

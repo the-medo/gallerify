@@ -1,3 +1,5 @@
+import History from '../Studio/History.tsx';
+import Studio from '../Studio/Studio.tsx';
 import { useEffect, useState } from 'react';
 import { ArrowLeftIcon, Pencil1Icon } from '@radix-ui/react-icons';
 import { galleries, galleryError } from '../../lib/gallery-client.ts';
@@ -16,7 +18,7 @@ import PublishPanel from './PublishPanel.tsx';
 import ArtworkPanel from '../Artwork/ArtworkPanel.tsx';
 
 function Editor({ gallery }: { gallery: SavedGallery }) {
-  const { name, rename, dirty, saving, error, save, hasChanges, savedRevision } =
+  const { name, rename, dirty, saving, error, save, hasChanges, saveCopy, savedRevision } =
     useGallerySave(gallery);
   const [panel, setPanel] = useState<'Layout' | 'Art' | 'Finishes' | 'Share'>('Art');
   const selectedPlacementId = useStore((state) => state.selectedPlacementId);
@@ -60,6 +62,8 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
             <Pencil1Icon />
           </label>
         </div>
+        <Studio galleryId={gallery.id} name={name} />
+        <History shortcuts />
         <div className="workshop-save">
           <span role="status">
             {saving
@@ -82,7 +86,8 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
       </header>
       {error && dirty && (
         <div className="workshop-error" role="alert">
-          {error}
+          {error} <button onClick={() => void saveCopy()}>Save a separate copy</button>{' '}
+          <button onClick={() => window.location.reload()}>Reload saved gallery</button>
         </div>
       )}
       <div className="workshop-body">
