@@ -1,3 +1,6 @@
+import { buildingIssue } from '../../utils/building.ts';
+import { floorsOf, type Stair, floorName } from '../../utils/floors.ts';
+import { StairMark } from './StairMark.tsx';
 import { splitWall, mergeWalls } from '../../utils/editWalls.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { gallerySetupFrom, useStore } from '../../store/store.ts';
@@ -11,7 +14,11 @@ import { moods, type Lighting } from '../../lib/studio.ts';
 
 export default function FloorEditor() {
   const state = useStore();
-  const setup = useMemo(() => gallerySetupFrom(state), [state]);
+  const building = useMemo(() => gallerySetupFrom(state), [state]);
+  const setup = useMemo(
+    () => ({ ...building, ...floorsOf(building)[state.activeFloor] }),
+    [building, state.activeFloor],
+  );
   const [selected, setSelected] = useState(Object.keys(state.selectedWallIds)[0] ?? '');
   const wall = state.walls[selected] ?? setup.walls[0];
   const [tool, setTool] = useState<'select' | 'draw' | 'move' | 'entrance'>('select');
@@ -19,7 +26,10 @@ export default function FloorEditor() {
     [first, setFirst] = useState<TPoint | null>(null),
     [issue, setIssue] = useState('');
   const svg = useRef<SVGSVGElement>(null);
-  const nav = useMemo(() => navigation(setup), [setup]);
+  const nav = useMemo(
+    () => navigation(building).plans[state.activeFloor],
+    [building, state.activeFloor],
+  );
   const [floor, setFloor] = useState({ width: state.width, height: state.height });
   const [split, setSplit] = useState(1),
     [mergeId, setMergeId] = useState('');
@@ -67,9 +77,46 @@ export default function FloorEditor() {
         return false;
       }
     }
+    const plans = floorsOf(building);
+    for (const [i, plan] of plans.entries()) {
+      if (
+        i !== state.activeFloor &&
+        plan.walls.some((w) =>
+          wallIssue(w, next.dimensions.width, next.dimensions.height, plan.walls),
+        )
+      ) {
+        setIssue('The footprint must contain the walls on ' + floorName(i) + '.');
+        return false;
+      }
+    }
+    const candidate = {
+      ...building,
+      dimensions: next.dimensions,
+      walls: state.activeFloor === 0 ? next.walls : building.walls,
+      upperFloors: building.upperFloors?.map((f, i) =>
+        i + 1 === state.activeFloor ? { ...f, walls: next.walls } : f,
+      ),
+    };
+    const stairIssue = buildingIssue(candidate);
+    if (stairIssue) {
+      setIssue(stairIssue);
+      return false;
+    }
+    if (
+      plans.some(
+        (p) =>
+          p.roomFinishes?.some(
+            (f) => f.x >= next.dimensions.width || f.z >= next.dimensions.height,
+          ),
+      )
+    ) {
+      setIssue('Clear room finishes outside the new footprint first.');
+      return false;
+    }
     const map = Object.fromEntries(next.walls.map((w) => [w.id, w]));
     const oldById = new Map(setup.placements.map((p) => [p.id, p]));
     const displaced = next.placements.filter((p) => {
+      if (!state.walls[p.wallId] && !map[p.wallId]) return false;
       if (placementIssue(p, map)) return true;
       const previous = oldById.get(p.id);
       if (previous === p && state.walls[p.wallId] === map[p.wallId]) return false;
@@ -150,6 +197,7 @@ export default function FloorEditor() {
       <div className="studio-controls">
         {(['select', 'draw', 'move', 'entrance'] as const).map((t) => (
           <button
+            hidden={t === 'entrance' && state.activeFloor > 0}
             key={t}
             aria-pressed={tool === t}
             onClick={() => {
@@ -184,7 +232,7 @@ export default function FloorEditor() {
           const p = eventPoint(e);
           if (tool === 'entrance') {
             const entrance = { x: p.x - state.width / 2, z: p.y - state.height / 2 };
-            if (navigation({ ...setup, entrance }).valid) {
+            if (navigation({ ...building, entrance }).valid) {
               state.edit('Move entrance', { entrance });
               cancel();
             } else setIssue('Choose clear floor space for the entrance.');
@@ -201,6 +249,12 @@ export default function FloorEditor() {
         onPointerCancel={cancel}
       >
         <rect width={state.width} height={state.height} fill="#f5eddb" />
+        {building.upperFloors?.map(
+          (f, i) =>
+            (i === state.activeFloor || i + 1 === state.activeFloor) && (
+              <StairMark key={i} stair={f.stair} up={i === state.activeFloor} />
+            ),
+        )}
         {setup.walls.map((w) => {
           const b = wallBasis(w);
           return (
@@ -422,6 +476,17 @@ export default function FloorEditor() {
           </button>
         </div>
       </fieldset>
+      {building.upperFloors?.map(
+        (f, i) =>
+          (i === state.activeFloor || i + 1 === state.activeFloor) && (
+            <StairEditor
+              key={i + JSON.stringify(f.stair)}
+              stair={f.stair}
+              index={i}
+              setup={building}
+            />
+          ),
+      )}
       <Finishes wallId={wall.id} />
       <p role="status">
         {issue ||
@@ -435,6 +500,74 @@ export default function FloorEditor() {
   );
 }
 
+function StairEditor({
+  stair,
+  index,
+  setup,
+}: {
+  stair: Stair;
+  index: number;
+  setup: GallerySetup;
+}) {
+  const [draft, setDraft] = useState(stair),
+    [message, setMessage] = useState('');
+  return (
+    <details>
+      <summary>
+        Stairs from {floorName(index)} to {floorName(index + 1)}
+      </summary>
+      <div className="studio-controls">
+        {(['x', 'z'] as const).map((axis) => (
+          <label key={axis}>
+            Stair {axis} (m)
+            <input
+              type="number"
+              step=".25"
+              min="0"
+              value={draft[axis]}
+              onChange={(e) => setDraft({ ...draft, [axis]: Number(e.target.value) })}
+            />
+          </label>
+        ))}
+        <label>
+          Climb direction
+          <select
+            value={draft.axis}
+            onChange={(e) => setDraft({ ...draft, axis: e.target.value as Stair['axis'] })}
+          >
+            <option value="x">East →</option>
+            <option value="z">South ↓</option>
+          </select>
+        </label>
+        <button
+          onClick={() => {
+            const next = {
+              ...setup,
+              upperFloors: setup.upperFloors?.map((f, i) =>
+                i === index ? { ...f, stair: draft } : f,
+              ),
+            };
+            const issue = buildingIssue(next);
+            if (issue) {
+              setMessage(issue);
+              return;
+            }
+            const nav = navigation(next);
+            if (nav.connected.includes(false)) {
+              setMessage('Choose a position reachable from the entrance and both landings.');
+              return;
+            }
+            useStore.getState().edit('Move staircase', { upperFloors: next.upperFloors });
+            setMessage('Staircase moved.');
+          }}
+        >
+          Move staircase
+        </button>
+      </div>
+      <p role="status">{message}</p>
+    </details>
+  );
+}
 function Finishes({ wallId }: { wallId: string }) {
   const state = useStore();
   const [face, setFace] = useState<'front' | 'back'>('front'),

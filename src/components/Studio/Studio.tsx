@@ -1,3 +1,5 @@
+import FloorPicker from './FloorPicker.tsx';
+import { useStore } from '../../store/store.ts';
 import { useEffect, useRef, useState } from 'react';
 import History from './History.tsx';
 import WallEditor from './WallEditor.tsx';
@@ -8,6 +10,7 @@ import ExportEditor from './ExportEditor.tsx';
 import './studio.css';
 const tabs = ['Wall view', 'Floor plan', 'Auto hang', 'Tour', 'Export'] as const;
 export default function Studio({ galleryId, name }: { galleryId: string; name: string }) {
+  const floor = useStore((s) => s.activeFloor);
   const [open, setOpen] = useState(false),
     [tab, setTab] = useState<(typeof tabs)[number]>('Wall view');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,12 +47,15 @@ export default function Studio({ galleryId, name }: { galleryId: string; name: s
               </button>
             ))}
           </nav>
+          {(tab === 'Floor plan' || tab === 'Wall view' || tab === 'Auto hang') && (
+            <FloorPicker manage={tab === 'Floor plan'} />
+          )}
           {tab === 'Wall view' ? (
-            <WallEditor />
+            <WallEditor key={floor} />
           ) : tab === 'Floor plan' ? (
-            <FloorEditor />
+            <FloorEditor key={floor} />
           ) : tab === 'Auto hang' ? (
-            <HangEditor />
+            <HangEditor key={floor} />
           ) : tab === 'Tour' ? (
             <TourEditor />
           ) : (

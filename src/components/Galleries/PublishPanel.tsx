@@ -1,3 +1,4 @@
+import { floorName } from '../../utils/floors.ts';
 import { navigation } from '../../utils/navigation.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { galleries, galleryError } from '../../lib/gallery-client.ts';
@@ -77,6 +78,8 @@ export default function PublishPanel({
     if (visible && setup.placements.length) {
       const nav = navigation(setup);
       if (!nav.valid) issues.push('Move the entrance onto clear floor space.');
+      const floor = nav.connected.indexOf(false);
+      if (floor > 0) issues.push('Open a path to the stairs leading to ' + floorName(floor) + '.');
       const blocked = setup.placements.filter((p) => !nav.viewFor(p));
       if (blocked.length)
         issues.push(

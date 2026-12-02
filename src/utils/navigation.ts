@@ -1,9 +1,21 @@
+import {
+  bounds,
+  floorsOf,
+  floorElevations,
+  stairPath,
+  stairRect,
+  STAIR_RUN,
+  STAIR_WIDTH,
+  eyeAt,
+  type Stair,
+} from './floors.ts';
 import type { ExhibitionScene } from '../lib/publication.ts';
 import type { Viewpoint, TourStop } from '../lib/studio.ts';
 import type { ArtworkPlacement } from '../lib/artwork.ts';
 import { outerSize, wallBasis } from './artworkGeometry.ts';
 import {
   canWalkAt,
+  moveWalker,
   createWalkSpace,
   getWalkEntrance,
   EYE_HEIGHT,
@@ -39,10 +51,11 @@ export function clearLine(
     return true;
   });
 }
-export function navigation(scene: ExhibitionScene) {
+function floorNavigation(scene: ExhibitionScene, wells: Stair[] = []) {
   const { width, height, stepSize } = scene.dimensions;
   const walls = Object.fromEntries(scene.walls.map((w) => [w.id, w]));
   const space = createWalkSpace(walls, width, height);
+  for (const stair of wells) space.obstacles.push(bounds(stairRect(stair), width, height));
   const entrance = scene.entrance ?? getWalkEntrance(space, stepSize);
   const step = 0.25,
     cols = Math.floor(width / step),
@@ -181,11 +194,6 @@ export function navigation(scene: ExhibitionScene) {
     }
     return null;
   }
-  function stopView(stop: TourStop) {
-    const p = scene.placements.find((p) => p.id === stop.placementId);
-    if (!p || (stop.anchor && stop.anchor !== anchorKey(scene, p))) return null;
-    return viewFor(p, stop.view);
-  }
   return {
     space,
     entrance,
@@ -193,11 +201,144 @@ export function navigation(scene: ExhibitionScene) {
     reachable,
     path,
     viewFor,
-    stopView,
     disconnected: open.some((v, i) => !!v && connected[i] < 0),
   };
 }
 export function anchorKey(scene: ExhibitionScene, p: ArtworkPlacement) {
-  const w = scene.walls.find((w) => w.id === p.wallId);
+  const w = floorsOf(scene)
+    .flatMap((f) => f.walls)
+    .find((w) => w.id === p.wallId);
   return JSON.stringify([w?.line, p.wallId, p.side, p.u, p.elevation, p.width, p.height]);
+}
+
+type CameraPoint = WalkPosition & { y?: number };
+export function navigation(scene: ExhibitionScene) {
+  const floors = floorsOf(scene),
+    elevations = floorElevations(floors);
+  const stairs = (scene.upperFloors ?? []).map((f) => f.stair);
+  const { width, height } = scene.dimensions;
+  const flights = stairs.map((s, i) => ({
+    ...stairPath(s, width, height),
+    axis: s.axis,
+    lower: i,
+  }));
+  const plans = floors.map((floor, i) =>
+    floorNavigation(
+      { ...scene, ...floor, entrance: i ? flights[i - 1].top : scene.entrance },
+      stairs.slice(Math.max(0, i - 1), i + 1),
+    ),
+  );
+  const connected = [plans[0].valid];
+  flights.forEach((f, i) =>
+    connected.push(connected[i] && plans[i].reachable(f.bottom) && plans[i + 1].valid),
+  );
+  const wallFloor = new Map(floors.flatMap((f, i) => f.walls.map((w) => [w.id, i] as const)));
+  const levelAt = (p: CameraPoint) => {
+    const feet = (p.y ?? EYE_HEIGHT) - EYE_HEIGHT;
+    return elevations.reduce(
+      (nearest, y, i) => (Math.abs(y - feet) < Math.abs(elevations[nearest] - feet) ? i : nearest),
+      0,
+    );
+  };
+  const climbY = (i: number, u: number) =>
+    eyeAt(
+      elevations[i] + (elevations[i + 1] - elevations[i]) * Math.max(0, Math.min(1, u / STAIR_RUN)),
+    );
+  function move(p: Required<CameraPoint>, delta: WalkPosition) {
+    const level = levelAt(p);
+    for (const f of flights) {
+      const along = f.axis,
+        across = along === 'x' ? 'z' : 'x',
+        i = f.lower;
+      if (level !== i && level !== i + 1) continue;
+      const u = p[along] - f.start[along],
+        v = p[across] - f.start[across];
+      const next = u + delta[along],
+        half = STAIR_WIDTH / 2 - WALKER_RADIUS;
+      if (Math.abs(v) > half + 1e-7 || Math.abs(p.y - climbY(i, u)) > 0.08) continue;
+      if (Math.max(u, next) < -WALKER_RADIUS || Math.min(u, next) > STAIR_RUN + WALKER_RADIUS)
+        continue;
+      const target = {
+        ...p,
+        [along]: f.start[along] + next,
+        [across]: f.start[across] + Math.min(half, Math.max(-half, v + delta[across])),
+        y: climbY(i, next),
+      };
+      if (next < -WALKER_RADIUS || next > STAIR_RUN + WALKER_RADIUS) {
+        const floor = next < 0 ? i : i + 1;
+        if (!canWalkAt(target, plans[floor].space)) return p;
+      }
+      return target;
+    }
+    return { ...moveWalker(p, delta, plans[level].space), y: eyeAt(elevations[level]) };
+  }
+  function path(a: CameraPoint, b: CameraPoint) {
+    let level = levelAt(a),
+      from: CameraPoint = a;
+    const dest = levelAt(b),
+      route: Required<CameraPoint>[] = [];
+    if (!connected[level] || !connected[dest]) return null;
+    // Manual walking can pause midway up a flight. Rejoin the nearest landing.
+    for (const f of flights) {
+      const across = f.axis === 'x' ? 'z' : 'x',
+        u = a[f.axis] - f.start[f.axis];
+      if (
+        u < -WALKER_RADIUS ||
+        u > STAIR_RUN + WALKER_RADIUS ||
+        Math.abs(a[across] - f.start[across]) > STAIR_WIDTH / 2 ||
+        Math.abs((a.y ?? EYE_HEIGHT) - climbY(f.lower, u)) > 0.08
+      )
+        continue;
+      level = dest <= f.lower ? f.lower : f.lower + 1;
+      const end = level === f.lower ? f.start : f.end;
+      from = level === f.lower ? f.bottom : f.top;
+      route.push({ ...end, y: eyeAt(elevations[level]) }, { ...from, y: eyeAt(elevations[level]) });
+      break;
+    }
+    const walkTo = (target: CameraPoint) => {
+      const leg = plans[level].path(from, target);
+      if (!leg) return false;
+      route.push(...leg.map((p) => ({ ...p, y: eyeAt(elevations[level]) })));
+      return true;
+    };
+    while (level !== dest) {
+      const up = level < dest,
+        flight = flights[up ? level : level - 1];
+      if (!walkTo(up ? flight.bottom : flight.top)) return null;
+      route.push({ ...(up ? flight.start : flight.end), y: eyeAt(elevations[level]) });
+      level += up ? 1 : -1;
+      from = up ? flight.top : flight.bottom;
+      route.push(
+        { ...(up ? flight.end : flight.start), y: eyeAt(elevations[level]) },
+        { ...from, y: eyeAt(elevations[level]) },
+      );
+    }
+    if (!walkTo(b)) return null;
+    if (route.length) route[route.length - 1].y = b.y ?? eyeAt(elevations[level]);
+    return route;
+  }
+  function viewFor(p: ArtworkPlacement, custom?: Viewpoint) {
+    const i = wallFloor.get(p.wallId);
+    if (i === undefined || !connected[i]) return null;
+    const view = plans[i].viewFor(p, custom && { ...custom, y: custom.y - elevations[i] });
+    return view && { ...view, y: view.y + elevations[i] };
+  }
+  function stopView(stop: TourStop) {
+    const p = scene.placements.find((p) => p.id === stop.placementId);
+    return p && (!stop.anchor || stop.anchor === anchorKey(scene, p))
+      ? viewFor(p, stop.view)
+      : null;
+  }
+  return {
+    ...plans[0],
+    plans,
+    connected,
+    flights,
+    elevations,
+    levelAt,
+    move,
+    path,
+    viewFor,
+    stopView,
+  };
 }

@@ -1,4 +1,6 @@
 import { canWalkAt, createWalkSpace, getWalkEntrance } from '../../utils/walking.ts';
+import { bounds, stairRect } from '../../utils/floors.ts';
+import FloorPicker from '../Studio/FloorPicker.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { gallerySetupFrom, useStore } from '../../store/store.ts';
 import Preview2d from './Preview2d.tsx';
@@ -26,13 +28,16 @@ export default function Preview({
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const activePresetId = useStore((state) => state.activePresetId);
-  const walls = useStore((s) => s.walls),
-    entrance = useStore((s) => s.entrance),
-    stepSize = useStore((s) => s.stepSize);
+  const ground = useStore((s) => (s.activeFloor === 0 ? s.walls : s.groundPlan.walls));
+  const entrance = useStore((s) => s.entrance),
+    stair = useStore((s) => s.upperFloors?.[0]?.stair),
+    step = useStore((s) => s.stepSize);
   const valid = useMemo(() => {
+    const walls = Array.isArray(ground) ? Object.fromEntries(ground.map((w) => [w.id, w])) : ground;
     const space = createWalkSpace(walls, width, height);
-    return canWalkAt(entrance ?? getWalkEntrance(space, stepSize), space);
-  }, [walls, width, height, entrance, stepSize]);
+    if (stair) space.obstacles.push(bounds(stairRect(stair), width, height));
+    return canWalkAt(entrance ?? getWalkEntrance(space, step), space);
+  }, [ground, width, height, stair, entrance, step]);
   const activePreset = galleryPresets.find((preset) => preset.id === activePresetId);
   const viewport = useRef<HTMLDivElement>(null);
   const [walking, setWalking] = useState(false);
@@ -72,6 +77,7 @@ export default function Preview({
           </button>
         </div>
       </div>
+      <FloorPicker manage={showMaterials} />
       <div className="canvas-stage">
         <div className="stage-label">
           <span className="stage-cross" aria-hidden="true">

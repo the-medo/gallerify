@@ -1,38 +1,148 @@
+import { useState } from 'react';
 import { floorMaterials, floorTextureMap } from '../../utils/textures.ts';
+import { inRoom, roomMaterial } from '../../utils/floors.ts';
+import { wallBasis } from '../../utils/artworkGeometry.ts';
+import { solidIntervals } from '../../utils/wallGeometry.ts';
+import { StairMark } from '../Studio/StairMark.tsx';
+import { useFloorRooms, finishColors } from '../Studio/useFloorRooms.ts';
 import TextureSelectorCard from './TextureSelectorCard.tsx';
 import { useStore } from '../../store/store.ts';
 
-export default function FloorTextureSelector() {
-  const previewMode = useStore((state) => state.previewMode);
-  const floorTextureId = useStore((state) => state.floorTextureId);
-  const setFloorTexture = useStore((state) => state.setFloorTexture);
-
+function FloorFinishes() {
+  const s = useStore(),
+    rooms = useFloorRooms();
+  const [picked, setRoom] = useState(-1);
+  const room = rooms[picked];
+  const plan = {
+    walls: Object.values(s.walls),
+    floorTextureId: s.floorTextureId,
+    roomFinishes: s.roomFinishes,
+  };
+  const material = room ? roomMaterial(plan, room) : s.floorTextureId;
   return (
     <section className="materials-section" aria-label="Floor textures">
       <div className="materials-heading">
         <div className="section-kicker">
-          <span>04</span> The gallery floor
+          <span>04</span> Floor materials
         </div>
         <span className="selection-count" aria-live="polite">
-          {previewMode === '2d'
-            ? 'Available in 3D'
-            : (floorMaterials[floorTextureId] ?? floorMaterials['1']).name}
+          {floorMaterials[material]?.name}
         </span>
       </div>
+      <div className="room-scope">
+        <label>
+          Apply flooring to
+          <select value={room ? picked : -1} onChange={(e) => setRoom(Number(e.target.value))}>
+            <option value="-1">Floor default</option>
+            {rooms.map((_, i) => (
+              <option key={i} value={i}>
+                Room {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        {rooms.length > 1 && (
+          <svg
+            viewBox={`-.25 -.25 ${s.width + 0.5} ${s.height + 0.5}`}
+            role="group"
+            aria-label="Choose a room on the floor plan"
+          >
+            {rooms.map((r, i) => (
+              <g
+                key={i}
+                role="button"
+                aria-label={'Select room ' + (i + 1)}
+                aria-pressed={i === picked}
+                tabIndex={0}
+                onClick={() => setRoom(i)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setRoom(i);
+                  }
+                }}
+              >
+                {r.areas.map((a) => (
+                  <rect
+                    key={a.x + ',' + a.z}
+                    x={a.x}
+                    y={a.z}
+                    width={a.width}
+                    height={a.depth}
+                    fill={finishColors[roomMaterial(plan, r)]}
+                    opacity={i === picked ? 1 : 0.72}
+                  />
+                ))}
+              </g>
+            ))}
+            {Object.values(s.walls).flatMap((w) => {
+              const b = wallBasis(w);
+              return solidIntervals(w, s.walls).map((v, i) => (
+                <line
+                  key={w.id + i}
+                  x1={w.line.start.x + b.x * v.start}
+                  x2={w.line.start.x + b.x * v.end}
+                  y1={w.line.start.y + b.z * v.start}
+                  y2={w.line.start.y + b.z * v.end}
+                  stroke="#514d43"
+                  strokeWidth={w.thickness ?? 0.2}
+                  pointerEvents="none"
+                />
+              ));
+            })}
+            {s.upperFloors?.map(
+              (f, i) =>
+                (i === s.activeFloor || i + 1 === s.activeFloor) && (
+                  <StairMark key={i} stair={f.stair} up={i === s.activeFloor} />
+                ),
+            )}
+            {rooms.map((r, i) => (
+              <g key={i} pointerEvents="none" transform={`translate(${r.label.x} ${r.label.z})`}>
+                <circle
+                  r={Math.min(0.62, s.width / 19)}
+                  fill={picked === i ? '#314f48' : '#fff8e9'}
+                />
+                <text
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={Math.min(0.7, s.width / 16)}
+                  fill={picked === i ? 'white' : '#38372e'}
+                >
+                  {i + 1}
+                </text>
+              </g>
+            ))}
+          </svg>
+        )}
+      </div>
       <div className="texture-options">
-        {Object.entries(floorMaterials).map(([id, material]) => (
+        {Object.entries(floorMaterials).map(([id, m]) => (
           <TextureSelectorCard
             key={id}
             textureId={id}
-            name={material.name}
+            name={m.name}
             textureMap={floorTextureMap}
-            onTextureSelect={setFloorTexture}
-            selected={floorTextureId === id}
-            disabled={previewMode !== '3d'}
+            onTextureSelect={(id) => (room ? s.setRoomTexture(room, id) : s.setFloorTexture(id))}
+            selected={material === id}
+            disabled={false}
           />
         ))}
       </div>
-      <p className="materials-caption">Choose a finish for the whole gallery floor.</p>
+      {room && s.roomFinishes?.some((f) => inRoom(room, f)) ? (
+        <button className="room-reset" onClick={() => s.setRoomTexture(room)}>
+          Use floor default
+        </button>
+      ) : (
+        <p className="materials-caption">
+          {room
+            ? 'This room follows the floor default.'
+            : 'Rooms inherit this material until you choose their own.'}
+        </p>
+      )}
     </section>
   );
+}
+export default function FloorTextureSelector() {
+  const floor = useStore((s) => s.activeFloor);
+  return <FloorFinishes key={floor} />;
 }

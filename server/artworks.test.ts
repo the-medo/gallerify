@@ -324,7 +324,7 @@ test('old gallery documents gain an empty placements collection without losing f
   const result = await (
     await app.request('/api/galleries/' + id, 'GET', undefined, app.owner)
   ).json();
-  assert.equal(result.setup.schemaVersion, 3);
+  assert.equal(result.setup.schemaVersion, 4);
   assert.deepEqual(result.setup.placements, []);
   assert.equal(result.setup.floorTextureId, '3');
   const save = (revision: number, document: unknown) =>
@@ -347,6 +347,9 @@ test('old gallery documents gain an empty placements collection without losing f
       .lighting,
     studio.lighting,
   );
+  const withRooms = { ...studio, roomFinishes: [{ x: 1, z: 1, textureId: '5' }] };
+  assert.equal((await save(3, withRooms)).status, 200);
+  assert.equal((await save(4, { ...studio, schemaVersion: 3 })).status, 409);
 });
 
 test('publication switches a complete snapshot, scopes visitor media and revokes the stable link', async (t) => {

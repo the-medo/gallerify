@@ -1,3 +1,4 @@
+import { floorsOf } from '../../utils/floors.ts';
 import { floorTextureMap, wallTextureMap } from '../../utils/textures.ts';
 import {
   Component,
@@ -92,8 +93,14 @@ function Capture({
     setLoaded((old) => (old[id] === value ? old : { ...old, [id]: value }));
   }, []);
   function retryAssets() {
-    useLoader.clear(TextureLoader, floorTextureMap[scene.floorTextureId] ?? floorTextureMap['1']!);
-    for (const wall of scene.walls) {
+    for (const floor of floorsOf(scene)) {
+      for (const id of [
+        floor.floorTextureId,
+        ...(floor.roomFinishes ?? []).map((r) => r.textureId),
+      ])
+        useLoader.clear(TextureLoader, floorTextureMap[id] ?? floorTextureMap['1']!);
+    }
+    for (const wall of floorsOf(scene).flatMap((f) => f.walls)) {
       const textures = [{ textureId: wall.textureId }, wall.front, wall.back].map(
         (f) => wallTextureMap[f && 'textureId' in f ? f.textureId : wall.textureId]!,
       );
