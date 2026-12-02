@@ -3,8 +3,16 @@ import type { GallerySetup } from './gallery.ts';
 
 export type ExhibitionScene = Pick<
   GallerySetup,
-  'dimensions' | 'walls' | 'floorTextureId' | 'placements' | 'lighting' | 'entrance' | 'tour'
-> & { schemaVersion: 2 | 3; coverId?: string };
+  | 'roomFinishes'
+  | 'upperFloors'
+  | 'dimensions'
+  | 'walls'
+  | 'floorTextureId'
+  | 'placements'
+  | 'lighting'
+  | 'entrance'
+  | 'tour'
+> & { schemaVersion: 2 | 3 | 4; coverId?: string };
 export type ExhibitionDetails = {
   title: string;
   introduction: string;
@@ -29,6 +37,8 @@ export function exhibitionScene({
   schemaVersion,
   dimensions,
   walls,
+  roomFinishes,
+  upperFloors,
   floorTextureId,
   placements,
   lighting,
@@ -40,6 +50,8 @@ export function exhibitionScene({
     schemaVersion,
     dimensions,
     walls,
+    roomFinishes,
+    upperFloors,
     floorTextureId,
     placements,
     lighting,

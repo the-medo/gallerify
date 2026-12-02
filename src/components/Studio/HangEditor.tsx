@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import SalonPreview from './SalonPreview.tsx';
+import { useEffect, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { useStore, gallerySetupFrom } from '../../store/store.ts';
@@ -11,21 +12,53 @@ export default function HangEditor() {
     Object.keys(s.artworks).filter((id) => !s.placements.some((p) => p.artworkId === id)),
   );
   const [wallIds, setWalls] = useState<string[]>(Object.keys(s.walls));
+  const [style, setStyle] = useState<'row' | 'salon'>('row');
   const [gap, setGap] = useState(0.22),
     [height, setHeight] = useState(1.35),
     [rearrange, setRearrange] = useState(false);
   const [proposal, setProposal] = useState<{
     key: string;
+    style: typeof style;
     result: ReturnType<typeof planHanging>;
   } | null>(null);
   const [message, setMessage] = useState('');
-  const options = { ids, wallIds, gap, elevation: height, rearrange };
+  const summary = useRef<HTMLParagraphElement>(null),
+    previewButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (proposal) summary.current?.focus();
+  }, [proposal]);
+  function closeProposal() {
+    setProposal(null);
+    previewButton.current?.focus();
+  }
+  const options = { style, floor: s.activeFloor, ids, wallIds, gap, elevation: height, rearrange };
   const key = JSON.stringify([setup, s.artworks, options]);
   const fresh = proposal?.key === key;
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((i) => i !== id) : [...list, id];
   return (
     <section className="studio-section">
+      <fieldset className="hang-styles">
+        <legend>Hanging style</legend>
+        {(['row', 'salon'] as const).map((mode) => (
+          <label key={mode}>
+            <input
+              type="radio"
+              name="hanging-style"
+              checked={style === mode}
+              onChange={() => setStyle(mode)}
+            />
+            <span>
+              <strong>{mode === 'row' ? 'Single row' : 'Salon wall'}</strong>
+              <small>
+                {mode === 'row'
+                  ? 'Line up centers at eye level.'
+                  : 'Group works above and beside one another.'}
+              </small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>Artworks in hanging order</legend>
         <label>
@@ -34,7 +67,7 @@ export default function HangEditor() {
             checked={rearrange}
             onChange={(e) => setRearrange(e.target.checked)}
           />
-          Allow moving a previously hung work
+          Allow moving works already on this floor
         </label>
         <div className="studio-choices">
           {Object.values(s.artworks).map((a) => (
@@ -53,7 +86,10 @@ export default function HangEditor() {
             onClick={() =>
               setIds(
                 Object.keys(s.artworks).filter(
-                  (id) => rearrange || !s.placements.some((p) => p.artworkId === id),
+                  (id) =>
+                    !s.placements.some((p) => p.artworkId === id) ||
+                    (rearrange &&
+                      s.placements.some((p) => p.artworkId === id && s.walls[p.wallId])),
                 ),
               )
             }
@@ -70,7 +106,7 @@ export default function HangEditor() {
           {wallIds.length ? 'Clear walls' : 'Select all walls'}
         </button>
         <div className="studio-choices">
-          {setup.walls.map((w, i) => (
+          {Object.values(s.walls).map((w, i) => (
             <label key={w.id}>
               <input
                 type="checkbox"
@@ -92,7 +128,7 @@ export default function HangEditor() {
           </select>
         </label>
         <label>
-          Center height (m)
+          {style === 'salon' ? 'Group center height (m)' : 'Center height (m)'}
           <input
             type="number"
             min=".05"
@@ -103,9 +139,10 @@ export default function HangEditor() {
           />
         </label>
         <button
-          disabled={!ids.length || !wallIds.length}
+          ref={previewButton}
+          disabled={!ids.length || !wallIds.length || height < 0.05 || height > 6}
           onClick={() => {
-            setProposal({ key, result: planHanging(setup, s.artworks, options) });
+            setProposal({ key, style, result: planHanging(setup, s.artworks, options) });
             setMessage('');
           }}
         >
@@ -114,43 +151,57 @@ export default function HangEditor() {
       </div>
       {proposal && (
         <>
-          <div className="hang-preview">
-            <Canvas
-              camera={{ position: [setup.dimensions.width, 8, setup.dimensions.height], fov: 50 }}
+          <div className="studio-controls proposal-actions">
+            <p tabIndex={-1} ref={summary}>
+              {proposal.result.placed.length} placements proposed.
+            </p>
+            <button
+              disabled={!fresh || !proposal.result.placed.length}
+              onClick={() => {
+                const current = useStore.getState();
+                if (
+                  JSON.stringify([gallerySetupFrom(current), current.artworks, options]) !==
+                  proposal.key
+                ) {
+                  setMessage('The gallery changed. Preview again.');
+                  return;
+                }
+                s.edit('Automatically hang artwork', { placements: proposal.result.placements });
+                setMessage(proposal.result.placed.length + ' works hung.');
+                closeProposal();
+              }}
             >
-              <GalleryScene
-                setup={{ ...setup, placements: proposal.result.placements }}
-                artworks={s.artworks}
-              />
-              <OrbitControls target={[0, 1, 0]} />
-            </Canvas>
+              Accept arrangement
+            </button>
+            <button onClick={closeProposal}>Cancel proposal</button>
           </div>
-          <p>{proposal.result.placed.length} placements proposed.</p>
+          {!fresh && <p role="alert">The gallery or options changed. Preview again.</p>}
+          {proposal.style === 'salon' ? (
+            <SalonPreview
+              placed={proposal.result.placed}
+              placements={proposal.result.placements}
+              walls={s.walls}
+              artworks={s.artworks}
+            />
+          ) : (
+            <div className="hang-preview">
+              <Canvas
+                camera={{ position: [setup.dimensions.width, 8, setup.dimensions.height], fov: 50 }}
+              >
+                <GalleryScene
+                  onlyFloor={s.activeFloor}
+                  setup={{ ...setup, placements: proposal.result.placements }}
+                  artworks={s.artworks}
+                />
+                <OrbitControls target={[0, 1, 0]} />
+              </Canvas>
+            </div>
+          )}
           {proposal.result.skipped.map((r) => (
             <p key={r.id}>
               {s.artworks[r.id]?.title} · {r.reason}
             </p>
           ))}
-          {!fresh && <p role="alert">The gallery or options changed. Preview again.</p>}
-          <button
-            disabled={!fresh || !proposal.result.placed.length}
-            onClick={() => {
-              const current = useStore.getState();
-              if (
-                JSON.stringify([gallerySetupFrom(current), current.artworks, options]) !==
-                proposal.key
-              ) {
-                setMessage('The gallery changed. Preview again.');
-                return;
-              }
-              s.edit('Automatically hang artwork', { placements: proposal.result.placements });
-              setMessage(proposal.result.placed.length + ' works hung.');
-              setProposal(null);
-            }}
-          >
-            Accept arrangement
-          </button>
-          <button onClick={() => setProposal(null)}>Cancel proposal</button>
         </>
       )}
       <p role="status">{message}</p>

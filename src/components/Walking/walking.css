@@ -251,3 +251,21 @@
     top: 120px;
   }
 }
+.walk-overlay {
+  position: absolute;
+  z-index: 1;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+.walk-overlay .walk-toolbar,
+.walk-overlay .tour-controls {
+  position: static;
+  pointer-events: auto;
+}
+.walk-overlay .tour-controls {
+  justify-self: start;
+}

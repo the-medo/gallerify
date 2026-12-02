@@ -95,6 +95,12 @@ async function run() {
   console.log(
     'Uploaded ten portrait/landscape images; a lost upload response retries without duplicates.',
   );
+  if (process.argv.includes('--floors')) {
+    const { verifyFloors } = await import('./floors.browser.mjs');
+    await verifyFloors({ page, browser, origin });
+    assert.deepEqual(failures, []);
+    return;
+  }
   if (process.argv.includes('--studio')) {
     const { verifyStudio } = await import('./studio.browser.mjs');
     try {
@@ -141,16 +147,22 @@ async function run() {
   assert.ok(saved.setup.placements.every((item) => item.width === 0.4));
   await page.reload();
   await expect(page.getByText('1 on walls', { exact: true })).toHaveCount(10);
-  await page.waitForFunction(async () => {
-    const { _roots } = await window.galleryTestFiber();
-    const root = _roots.get(document.querySelector('canvas'))?.store.getState();
-    const scene = root?.scene;
-    let count = 0;
-    scene?.traverse((object) => {
-      if (object.material?.map?.image?.src?.includes('/api/artworks/')) count++;
-    });
-    return count === 10 && root.gl.info.render.frame > 30;
-  });
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { _roots } = await window.galleryTestFiber();
+          const root = _roots.get(document.querySelector('canvas'))?.store.getState();
+          const scene = root?.scene;
+          let count = 0;
+          scene?.traverse((object) => {
+            if (object.material?.map?.image?.src?.includes('/api/artworks/')) count++;
+          });
+          return count === 10 && root.gl.info.render.frame > 30;
+        }),
+      { timeout: 30000 },
+    )
+    .toBe(true);
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
@@ -211,25 +223,39 @@ async function run() {
   await expect(page.getByText('2 on walls', { exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Remove from wall', exact: true }).click();
   await page.mouse.move(40, 40);
-  await page.waitForFunction(async () => {
-    const { _roots } = await window.galleryTestFiber();
-    return _roots.get(document.querySelector('canvas'))?.store.getState().gl.info.render.calls > 20;
-  });
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { _roots } = await window.galleryTestFiber();
+          return (
+            _roots.get(document.querySelector('canvas'))?.store.getState().gl.info.render.calls > 20
+          );
+        }),
+      { timeout: 30000 },
+    )
+    .toBe(true);
   await page.screenshot({ path: resolve('logs/artwork-editor.png') });
   console.log('Actual canvas click and native desktop drag placement verified.');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Back to entrance' })).toBeEnabled({
     timeout: 20000,
   });
-  await page.waitForFunction(async () => {
-    const { _roots } = await window.galleryTestFiber();
-    const root = _roots.get(document.querySelector('.walk-scene canvas'))?.store.getState();
-    let loaded = 0;
-    root?.scene.traverse((object) => {
-      if (object.material?.map?.image?.src?.includes('/api/artworks/')) loaded++;
-    });
-    return loaded === 10;
-  });
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { _roots } = await window.galleryTestFiber();
+          const root = _roots.get(document.querySelector('.walk-scene canvas'))?.store.getState();
+          let loaded = 0;
+          root?.scene.traverse((object) => {
+            if (object.material?.map?.image?.src?.includes('/api/artworks/')) loaded++;
+          });
+          return loaded === 10;
+        }),
+      { timeout: 30000 },
+    )
+    .toBe(true);
   const walkTarget = await page.evaluate(async () => {
     const { _roots } = await window.galleryTestFiber();
     const canvas = document.querySelector('.walk-scene canvas');

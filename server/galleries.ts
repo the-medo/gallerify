@@ -1,3 +1,5 @@
+import { floorsOf, MAX_FLOORS } from '../src/utils/floors.ts';
+import { buildingIssue } from '../src/utils/building.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -54,15 +56,30 @@ const wall = z.object({
   doors: z.boolean(),
   textureId,
 });
+const roomFinishes = z
+  .array(z.object({ x: coordinate, z: coordinate, textureId }))
+  .max(480)
+  .optional();
+const upperFloor = z.object({
+  walls: z.array(wall).min(1).max(480),
+  floorTextureId: textureId,
+  roomFinishes,
+  stair: z.object({ x: coordinate, z: coordinate, axis: z.enum(['x', 'z']) }),
+});
 const update = z.object({
   name: z.string().trim().min(1).max(100),
   revision: z.int().positive(),
   setup: z
     .object({
+      roomFinishes,
+      upperFloors: z
+        .array(upperFloor)
+        .max(MAX_FLOORS - 1)
+        .optional(),
       schemaVersion: z
-        .union([z.literal(2), z.literal(3)])
+        .union([z.literal(2), z.literal(3), z.literal(4)])
         .default(2)
-        .transform(() => 3 as const),
+        .transform(() => 4 as const),
       placements: z
         .array(
           z.object({
@@ -136,17 +153,37 @@ const update = z.object({
       walls: z.array(wall).min(1).max(480),
       floorTextureId: textureId,
     })
-    .refine(({ walls, placements, dimensions: { width, height } }) => {
-      const map = Object.fromEntries(walls.map((w) => [w.id, w]));
+    .refine((scene) => {
+      const {
+        placements,
+        dimensions: { width, height },
+      } = scene;
+      const plans = floorsOf(scene);
+      const allWalls = plans.flatMap((f) => f.walls);
+      if (
+        new Set(placements.map((p) => p.id)).size !== placements.length ||
+        new Set(allWalls.map((w) => w.id)).size !== allWalls.length
+      )
+        return false;
+      const supports = new Map<string, Record<string, (typeof allWalls)[number]>>();
+      for (const { walls, roomFinishes } of plans) {
+        if (roomFinishes?.some((f) => f.x >= width || f.z >= height)) return false;
+        const map = Object.fromEntries(walls.map((w) => [w.id, w]));
+        for (const w of walls) {
+          if (
+            !(
+              /^wall-[0-9]+;[0-9]+-[0-9]+;[0-9]+$/.test(w.id) || z.uuid().safeParse(w.id).success
+            ) ||
+            wallIssue(w, width, height, walls)
+          )
+            return false;
+          supports.set(w.id, map);
+        }
+      }
       return (
-        new Set(placements.map((item) => item.id)).size === placements.length &&
-        new Set(walls.map((w) => w.id)).size === walls.length &&
-        walls.every(
-          (w) =>
-            (/^wall-[0-9]+;[0-9]+-[0-9]+;[0-9]+$/.test(w.id) || z.uuid().safeParse(w.id).success) &&
-            !wallIssue(w, width, height, walls),
-        ) &&
-        placements.every((p) => !placementIssue(p, map))
+        placements.every(
+          (p) => supports.has(p.wallId) && !placementIssue(p, supports.get(p.wallId)!),
+        ) && !buildingIssue(scene)
       );
     }),
 });
@@ -270,6 +307,17 @@ export async function handleGalleries(
     const serialized = JSON.stringify(setup);
     // A tab opened before the studio upgrade may silently omit frames, openings and tours.
     const clientVersion = (body as { setup: { schemaVersion?: number } }).setup.schemaVersion ?? 2;
+    if (clientVersion < 4) {
+      const previous = JSON.parse(String(existing.setup)) as GallerySetup;
+      if (previous.upperFloors?.length || previous.roomFinishes?.length)
+        return {
+          status: 409,
+          body: {
+            message:
+              'This gallery uses floor controls from a newer version. Reload before editing.',
+          },
+        };
+    }
     if (clientVersion < 3 && serialized !== existing.setup) {
       const previous = JSON.parse(String(existing.setup)) as GallerySetup;
       const usesStudio =

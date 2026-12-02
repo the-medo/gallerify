@@ -24,6 +24,7 @@ function RoomCamera() {
 }
 
 export default function Preview3d({ paused = false }: { paused?: boolean }) {
+  const activeFloor = useStore((s) => s.activeFloor);
   const setup = useStore(gallerySetupFrom);
   const artworks = useStore((state) => state.artworks);
   const selectedWallIds = useStore((state) => state.selectedWallIds);
@@ -36,6 +37,7 @@ export default function Preview3d({ paused = false }: { paused?: boolean }) {
       frameloop={paused ? 'never' : 'always'}
     >
       <GalleryScene
+        onlyFloor={activeFloor}
         setup={setup}
         artworks={artworks}
         selectedWallIds={selectedWallIds}

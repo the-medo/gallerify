@@ -1,3 +1,4 @@
+import { floorName } from '../src/utils/floors.ts';
 import { navigation } from '../src/utils/navigation.ts';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -91,6 +92,9 @@ function prepareSnapshot(
   const nav = navigation(scene);
   if (!nav.valid)
     return { error: 'The gallery entrance is blocked. Move it to clear floor space.' } as const;
+  const floor = nav.connected.indexOf(false);
+  if (floor > 0)
+    return { error: 'Open a path to the stairs leading to ' + floorName(floor) + '.' } as const;
   const unreachable = scene.placements.find((p) => !nav.viewFor(p));
   if (unreachable)
     return {

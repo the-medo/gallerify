@@ -1,3 +1,12 @@
+import {
+  floorsOf,
+  inRoom,
+  type FloorRoom,
+  type FloorPlan,
+  type UpperFloor,
+  type RoomFinish,
+} from '../utils/floors.ts';
+import { addUpperFloor } from '../utils/building.ts';
 import type { StudioSettings } from '../lib/studio.ts';
 import { create } from 'zustand';
 import type { TRoomLayout, TWall } from '../utils/types.ts';
@@ -15,8 +24,12 @@ const layoutWalls = (layout: TRoomLayout): Record<string, TWall> =>
 
 type PreviewMode = '2d' | '3d';
 
-type HistoryEntry = { label: string; setup: GallerySetup };
+type HistoryEntry = { floor: number; label: string; setup: GallerySetup };
 type State = StudioSettings & {
+  activeFloor: number;
+  groundPlan: FloorPlan;
+  upperFloors?: UpperFloor[];
+  roomFinishes?: RoomFinish[];
   past: HistoryEntry[];
   future: HistoryEntry[];
   generated: boolean;
@@ -41,6 +54,10 @@ type State = StudioSettings & {
 };
 
 type Actions = {
+  switchFloor: (index: number) => void;
+  addFloor: () => void;
+  removeTopFloor: () => void;
+  setRoomTexture: (room: FloorRoom, textureId?: string) => void;
   undo: () => void;
   redo: () => void;
   edit: (label: string, changes: Partial<GallerySetup>) => void;
@@ -91,9 +108,12 @@ function replaceWalls(state: State, replacements: Record<string, TWall>) {
 }
 
 // Generation merges the grid into one room. Only its finished walls are editable.
-function restoredState(setup: GallerySetup, windowWidth: number) {
+function restoredState(setup: GallerySetup, windowWidth: number, requestedFloor = 0) {
   setup = migrateGallerySetup(setup);
-  const room = { id: 'gallery', walls: setup.walls, neighbors: [] };
+  const plans = floorsOf(setup);
+  const activeFloor = Math.min(plans.length - 1, Math.max(0, requestedFloor));
+  const plan = plans[activeFloor];
+  const room = { id: 'gallery', walls: plan.walls, neighbors: [] };
   const roomLayout = { rooms: { gallery: room } };
   return {
     lighting: setup.lighting,
@@ -109,7 +129,11 @@ function restoredState(setup: GallerySetup, windowWidth: number) {
     maxSize: Math.floor(30 / setup.generatorSettings.stepSize) * setup.generatorSettings.stepSize,
     squareSize: computeSquareSize(setup.dimensions.width, windowWidth),
     selectedWallIds: {},
-    floorTextureId: setup.floorTextureId,
+    activeFloor,
+    groundPlan: plans[0],
+    upperFloors: setup.upperFloors,
+    roomFinishes: plan.roomFinishes,
+    floorTextureId: plan.floorTextureId,
     placements: setup.placements,
     selectedPlacementId: null,
     activeArtworkId: null,
@@ -120,20 +144,28 @@ function restoredState(setup: GallerySetup, windowWidth: number) {
 }
 
 export function gallerySetupFrom(state: State): GallerySetup {
+  const current = {
+    walls: Object.values(state.walls),
+    floorTextureId: state.floorTextureId,
+    roomFinishes: state.roomFinishes,
+  };
+  const ground = state.activeFloor === 0 ? current : state.groundPlan;
   return {
     lighting: state.lighting,
     entrance: state.entrance,
     tour: state.tour,
     viewpoints: state.viewpoints,
     cover: state.cover,
-    schemaVersion: 3,
+    schemaVersion: 4,
     placements: state.placements,
     dimensions: { width: state.width, height: state.height, stepSize: state.stepSize },
     generatorSettings: state.generatorSettings,
     activePresetId: state.activePresetId,
     previewMode: state.previewMode,
-    walls: Object.values(state.walls),
-    floorTextureId: state.floorTextureId,
+    ...ground,
+    upperFloors: state.upperFloors?.map((floor, i) =>
+      i + 1 === state.activeFloor ? { ...floor, ...current } : floor,
+    ),
   };
 }
 
@@ -157,7 +189,10 @@ export const useStore = create<State & Actions>((write, get) => {
         return patch;
       return {
         ...patch,
-        past: [...state.past.slice(-49), { label: action, setup: before }],
+        past: [
+          ...state.past.slice(-49),
+          { floor: state.activeFloor, label: action, setup: before },
+        ],
         future: [],
       };
     });
@@ -167,9 +202,13 @@ export const useStore = create<State & Actions>((write, get) => {
       const entries = backward ? state.past : state.future;
       const entry = entries[entries.length - 1];
       if (!entry) return state;
-      const reverse = { label: entry.label, setup: gallerySetupFrom(state) };
+      const reverse = {
+        floor: state.activeFloor,
+        label: entry.label,
+        setup: gallerySetupFrom(state),
+      };
       return {
-        ...restoredState(entry.setup, state.windowWidth),
+        ...restoredState(entry.setup, state.windowWidth, entry.floor),
         previewMode: state.previewMode,
         past: backward ? entries.slice(0, -1) : [...state.past, reverse],
         future: backward ? [...state.future, reverse] : entries.slice(0, -1),
@@ -183,8 +222,14 @@ export const useStore = create<State & Actions>((write, get) => {
     redo: () => travel(false),
     edit: (label, changes) =>
       set((state) => {
-        const setup = { ...gallerySetupFrom(state), ...changes };
-        const document = restoredState(setup, state.windowWidth);
+        const setup = gallerySetupFrom(state);
+        const { walls, floorTextureId, roomFinishes, ...shared } = changes;
+        Object.assign(setup, shared);
+        const plan = state.activeFloor ? setup.upperFloors![state.activeFloor - 1] : setup;
+        if (walls) plan.walls = walls;
+        if (floorTextureId) plan.floorTextureId = floorTextureId;
+        if (roomFinishes) plan.roomFinishes = roomFinishes;
+        const document = restoredState(setup, state.windowWidth, state.activeFloor);
         return {
           ...document,
           selectedWallIds: Object.fromEntries(
@@ -204,6 +249,32 @@ export const useStore = create<State & Actions>((write, get) => {
     restoreSetup: (setup) =>
       write((state) => ({ ...restoredState(setup, state.windowWidth), past: [], future: [] })),
 
+    switchFloor: (index) =>
+      write((state) => restoredState(gallerySetupFrom(state), state.windowWidth, index)),
+    addFloor: () =>
+      set((state) => {
+        const setup = addUpperFloor(gallerySetupFrom(state));
+        return restoredState(setup, state.windowWidth, setup.upperFloors!.length);
+      }, 'Add floor and stairs'),
+    removeTopFloor: () =>
+      set((state) => {
+        const setup = gallerySetupFrom(state);
+        const top = setup.upperFloors?.[setup.upperFloors.length - 1];
+        if (!top) return state;
+        const ids = new Set(top.walls.map((w) => w.id));
+        const removed = new Set(setup.placements.filter((p) => ids.has(p.wallId)).map((p) => p.id));
+        setup.placements = setup.placements.filter((p) => !removed.has(p.id));
+        setup.tour = setup.tour?.filter((s) => !removed.has(s.placementId));
+        setup.upperFloors = setup.upperFloors!.slice(0, -1);
+        if (!setup.upperFloors.length) setup.upperFloors = undefined;
+        return restoredState(setup, state.windowWidth, state.activeFloor);
+      }, 'Remove top floor'),
+    setRoomTexture: (room, textureId) =>
+      set((state) => {
+        const roomFinishes = (state.roomFinishes ?? []).filter((f) => !inRoom(room, f));
+        if (textureId) roomFinishes.push({ ...room.label, textureId });
+        return { roomFinishes: roomFinishes.length ? roomFinishes : undefined };
+      }, 'Change room flooring'),
     setPreviewMode: (mode: PreviewMode) => set(() => ({ previewMode: mode })),
 
     setFloorTexture: (textureId: string) => set(() => ({ floorTextureId: textureId })),
@@ -273,9 +344,9 @@ export const useStore = create<State & Actions>((write, get) => {
 
     handleGenerate: () => {
       if (
-        get().placements.length &&
+        (get().placements.length || get().upperFloors?.length || get().roomFinishes?.length) &&
         !window.confirm(
-          'Generate a new layout? Placed artwork will return to your library. Your image files will be kept.',
+          'Generate a new layout? This replaces all floors and room finishes. Hung artwork returns to your library.',
         )
       )
         return;
@@ -283,6 +354,11 @@ export const useStore = create<State & Actions>((write, get) => {
         const roomLayout = computeWallRemoval(state.generatorSettings)[0];
 
         return {
+          activeFloor: 0,
+          floorTextureId:
+            state.activeFloor === 0 ? state.floorTextureId : state.groundPlan.floorTextureId,
+          upperFloors: undefined,
+          roomFinishes: undefined,
           tour: undefined,
           viewpoints: undefined,
           entrance: undefined,
@@ -306,9 +382,9 @@ export const useStore = create<State & Actions>((write, get) => {
 
     loadPreset: (presetId: string) => {
       if (
-        get().placements.length &&
+        (get().placements.length || get().upperFloors?.length || get().roomFinishes?.length) &&
         !window.confirm(
-          'Change the layout? Placed artwork will return to your library. Your image files will be kept.',
+          'Change the layout? This replaces all floors and room finishes. Hung artwork returns to your library.',
         )
       )
         return;
@@ -322,6 +398,11 @@ export const useStore = create<State & Actions>((write, get) => {
           stepSize: preset.stepSize,
         };
         return {
+          activeFloor: 0,
+          floorTextureId:
+            state.activeFloor === 0 ? state.floorTextureId : state.groundPlan.floorTextureId,
+          upperFloors: undefined,
+          roomFinishes: undefined,
           tour: undefined,
           viewpoints: undefined,
           entrance: undefined,

@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { ExhibitionScene } from '../../lib/publication.ts';
-import { EYE_HEIGHT, moveWalker, WALK_SPEED } from '../../utils/walking.ts';
+import { EYE_HEIGHT, WALK_SPEED } from '../../utils/walking.ts';
 
 export type WalkDirection = 'forward' | 'backward' | 'left' | 'right';
 export type WalkInput = MutableRefObject<Set<WalkDirection>>;
@@ -25,6 +25,7 @@ const movementKeys = new Set([
 
 export default function WalkingCamera({
   nav,
+  onFloor,
   tourView,
   reduced,
   onManual,
@@ -35,6 +36,7 @@ export default function WalkingCamera({
   enabled = true,
 }: {
   setup: ExhibitionScene;
+  onFloor: (index: number) => void;
   nav: ReturnType<typeof navigation>;
   tourView: Viewpoint | null;
   reduced: boolean;
@@ -47,10 +49,11 @@ export default function WalkingCamera({
 }) {
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
-  const { space, entrance } = nav;
+  const { entrance } = nav;
   const motion = useRef<{ leg: ReturnType<typeof tourLeg>; elapsed: number; done: boolean } | null>(
     null,
   );
+  const lastFloor = useRef(-1);
   const keys = useRef(new Set<string>());
   const look = useRef({ yaw: 0, pitch: 0 });
 
@@ -92,6 +95,8 @@ export default function WalkingCamera({
       drag = null;
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('select, input, textarea'))
+        return;
       if (!movementKeys.has(event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
       onManual();
       event.preventDefault();
@@ -149,6 +154,11 @@ export default function WalkingCamera({
 
   useFrame((_, delta) => {
     if (!enabled) return;
+    const floor = nav.levelAt(camera.position);
+    if (lastFloor.current !== floor) {
+      lastFloor.current = floor;
+      onFloor(floor);
+    }
     const elapsed = Math.min(delta, 0.05);
     if (tourView && input.current.size) {
       onManual();
@@ -180,15 +190,11 @@ export default function WalkingCamera({
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
     if (!forward && !right) return;
     const distance = (WALK_SPEED * elapsed) / Math.hypot(forward, right);
-    const next = moveWalker(
-      camera.position,
-      {
-        x: (right * Math.cos(yaw) - forward * Math.sin(yaw)) * distance,
-        z: (-forward * Math.cos(yaw) - right * Math.sin(yaw)) * distance,
-      },
-      space,
-    );
-    camera.position.set(next.x, EYE_HEIGHT, next.z);
+    const next = nav.move(camera.position, {
+      x: (right * Math.cos(yaw) - forward * Math.sin(yaw)) * distance,
+      z: (-forward * Math.cos(yaw) - right * Math.sin(yaw)) * distance,
+    });
+    camera.position.set(next.x, next.y, next.z);
   });
 
   return null;

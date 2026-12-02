@@ -7,10 +7,14 @@ export default function Base3d({
   width,
   height,
   floorTextureId,
+  x = 0,
+  z = 0,
 }: {
   width: number;
   height: number;
   floorTextureId: string;
+  x?: number;
+  z?: number;
 }) {
   const meshRef = useRef<THREE.Mesh>(null!);
   const material = floorMaterials[floorTextureId] ?? floorMaterials['1'];
@@ -30,15 +34,24 @@ export default function Base3d({
     // Measure both axes in meters so boards and tiles stay square when
     // resizing a rectangular gallery. Anchor the pattern at the center.
     for (let i = 0; i < position.count; i++) {
-      uv.setXY(i, position.getX(i) / FLOOR_TEXTURE_SIZE, position.getY(i) / FLOOR_TEXTURE_SIZE);
+      uv.setXY(
+        i,
+        (position.getX(i) + x) / FLOOR_TEXTURE_SIZE,
+        (position.getY(i) - z) / FLOOR_TEXTURE_SIZE,
+      );
     }
     uv.needsUpdate = true;
-  }, [width, height]);
+  }, [width, height, x, z]);
 
   return (
-    <mesh receiveShadow ref={meshRef} rotation={[Math.PI * 1.5, 0, 0]}>
+    <mesh position={[x, 0, z]} receiveShadow ref={meshRef} rotation={[Math.PI * 1.5, 0, 0]}>
       <planeGeometry args={[width, height]} />
-      <meshStandardMaterial roughness={material.roughness} metalness={0} map={texture} />
+      <meshStandardMaterial
+        side={THREE.DoubleSide}
+        roughness={material.roughness}
+        metalness={0}
+        map={texture}
+      />
     </mesh>
   );
 }
