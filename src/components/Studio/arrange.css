@@ -1,0 +1,67 @@
+.arrange-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px;
+  background: #efe6d6;
+  border-radius: 6px;
+}
+.arrange-plan,
+.arrange-settings,
+.arrange-fields {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.arrange-plan .exhibition-map {
+  width: 100%;
+  height: clamp(240px, 38vh, 398px);
+  background: var(--surface);
+  cursor: crosshair;
+}
+.arrange-plan .exhibition-map g:has(title) {
+  cursor: pointer;
+}
+.arrange-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 6px 0;
+}
+.arrange-fields label {
+  font-size: 12px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.studio-dialog .arrange-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+}
+.arrange-list {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  max-height: 138px;
+  overflow: auto;
+}
+.studio-dialog .arrange-fields button,
+.studio-dialog .arrange-list button {
+  font-size: 12px;
+  padding: 5px;
+}
+.arrange-layout [role='alert'] {
+  font-size: 13px;
+  color: #8a3215;
+}
+.arrange-layout small {
+  color: #5c5246;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .arrange-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+}

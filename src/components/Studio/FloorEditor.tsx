@@ -1,18 +1,26 @@
+import ColorTools from './ColorTools.tsx';
+import NumberField from './NumberField.tsx';
+import TraceEditor from './TraceEditor.tsx';
+import { PlanArchitecture, PlanWindows } from '../Studio/PlanArchitecture.tsx';
+import { outline } from '../../utils/furnishing.ts';
 import { buildingIssue } from '../../utils/building.ts';
 import { floorsOf, type Stair, floorName } from '../../utils/floors.ts';
 import { StairMark } from './StairMark.tsx';
-import { splitWall, mergeWalls } from '../../utils/editWalls.ts';
+import { splitWall, mergeWalls, wallAttachments } from '../../utils/editWalls.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { gallerySetupFrom, useStore } from '../../store/store.ts';
 import type { GallerySetup } from '../../lib/gallery.ts';
 import type { TWall, TPoint, Finish } from '../../utils/types.ts';
-import { wallBasis, placementIssue, placementsOverlap } from '../../utils/artworkGeometry.ts';
+import { wallBasis, outerSize } from '../../utils/artworkGeometry.ts';
 import { solidIntervals, wallIssue } from '../../utils/wallGeometry.ts';
 import { navigation } from '../../utils/navigation.ts';
 import { wallMaterials } from '../../utils/textures.ts';
 import { moods, type Lighting } from '../../lib/studio.ts';
 
 export default function FloorEditor() {
+  const [importing, showImport] = useState(false),
+    [guide, setGuide] = useState(''),
+    [opacity, setOpacity] = useState(0.6);
   const state = useStore();
   const building = useMemo(() => gallerySetupFrom(state), [state]);
   const setup = useMemo(
@@ -113,36 +121,30 @@ export default function FloorEditor() {
       setIssue('Clear room finishes outside the new footprint first.');
       return false;
     }
-    const map = Object.fromEntries(next.walls.map((w) => [w.id, w]));
-    const oldById = new Map(setup.placements.map((p) => [p.id, p]));
-    const displaced = next.placements.filter((p) => {
-      if (!state.walls[p.wallId] && !map[p.wallId]) return false;
-      if (placementIssue(p, map)) return true;
-      const previous = oldById.get(p.id);
-      if (previous === p && state.walls[p.wallId] === map[p.wallId]) return false;
-      return next.placements.some((other) => {
-        const oldOther = oldById.get(other.id);
-        return (
-          p.id !== other.id &&
-          map[other.wallId] &&
-          placementsOverlap(p, other, map) &&
-          !(previous && oldOther && placementsOverlap(previous, oldOther, state.walls))
-        );
-      });
-    });
+    const { placements, tour, smaller, displaced } = wallAttachments(
+      building,
+      { ...candidate, placements: next.placements },
+      state.activeFloor,
+      !!changes.placements,
+    );
+    const titles = (works: typeof placements) =>
+      works.map((p) => state.artworks[p.artworkId]?.title ?? 'Artwork').join(', ');
     if (
-      displaced.length &&
+      smaller.length &&
       !window.confirm(
-        'Return these works to the library? ' +
-          displaced.map((p) => state.artworks[p.artworkId]?.title ?? 'Artwork').join(', '),
+        'Reduce the following works proportionally to fit the wall? ' + titles(smaller),
       )
     )
       return false;
-    state.edit(label, {
-      ...changes,
-      activePresetId: null,
-      placements: next.placements.filter((p) => !displaced.includes(p)),
-    });
+    if (
+      displaced.length &&
+      !window.confirm(
+        'There is no solid support for these works. Return them to the library? ' +
+          titles(displaced),
+      )
+    )
+      return false;
+    state.edit(label, { ...changes, activePresetId: null, placements, tour });
     setIssue('');
     setFirst(null);
     return true;
@@ -182,6 +184,27 @@ export default function FloorEditor() {
       setDraft({ ...wall, line: { start: shift(wall.line.start), end: shift(wall.line.end) } });
     }
   }
+  const attached = setup.placements.filter((p) => p.wallId === draft.id);
+  if (importing)
+    return (
+      <section className="studio-section">
+        <TraceEditor
+          width={state.width}
+          height={state.height}
+          walls={setup.walls}
+          guide={(url) => {
+            setGuide(url);
+            showImport(false);
+          }}
+          importWalls={(walls) => apply('Import floor plan', { walls })}
+          cancel={() => {
+            showImport(false);
+            cancel();
+          }}
+        />
+        {issue && <p role="alert">{issue}</p>}
+      </section>
+    );
   const coord = (key: 'start' | 'end', axis: 'x' | 'y', v: number) =>
     setDraft({ ...draft, line: { ...draft.line, [key]: { ...draft.line[key], [axis]: v } } });
   return (
@@ -221,10 +244,36 @@ export default function FloorEditor() {
               : 'Select wall'}
           </button>
         ))}
+        <button
+          onClick={() => {
+            cancel();
+            showImport(true);
+          }}
+        >
+          Import image
+        </button>
+        {guide && (
+          <>
+            <label>
+              Guide opacity
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={opacity}
+                onChange={(e) => setOpacity(+e.target.value)}
+              />
+            </label>
+            <button onClick={() => setGuide('')}>Remove guide</button>
+          </>
+        )}
       </div>
       <svg
         ref={svg}
         className="floor-map"
+        data-health-focus="true"
+        tabIndex={-1}
         viewBox={`-0.5 -0.5 ${state.width + 1} ${state.height + 1}`}
         aria-label="Floor plan in meters"
         onPointerDown={(e) => {
@@ -249,6 +298,31 @@ export default function FloorEditor() {
         onPointerCancel={cancel}
       >
         <rect width={state.width} height={state.height} fill="#f5eddb" />
+        {guide && (
+          <image
+            href={guide}
+            width={state.width}
+            height={state.height}
+            preserveAspectRatio="none"
+            pointerEvents="none"
+            opacity={opacity}
+          />
+        )}
+        <PlanArchitecture architecture={building.architecture} floor={state.activeFloor} />
+        {building.experience?.objects
+          .filter((o) => !o.hidden && o.floor === state.activeFloor)
+          .map((o) => {
+            return (
+              <polygon
+                key={o.id}
+                points={outline(o)}
+                fill={o.lamp ? (o.lamp.on ? o.lamp.color : '#625a52') : o.finish ?? '#a58467'}
+                stroke={o.lamp ? '#614625' : undefined}
+                strokeWidth=".05"
+                pointerEvents="none"
+              />
+            );
+          })}
         {building.upperFloors?.map(
           (f, i) =>
             (i === state.activeFloor || i + 1 === state.activeFloor) && (
@@ -282,13 +356,16 @@ export default function FloorEditor() {
                   y1={w.line.start.y + b.z * start}
                   x2={w.line.start.x + b.x * end}
                   y2={w.line.start.y + b.z * end}
-                  stroke={w.id === wall.id ? '#486a90' : '#514e45'}
+                  stroke={w.id === wall.id ? '#486a90' : w.glass ? '#3996a6' : '#514e45'}
                   strokeWidth={w.thickness ?? 0.25}
                 />
               ))}
             </g>
           );
         })}
+        {setup.walls.map((w) => (
+          <PlanWindows key={w.id} wall={w} />
+        ))}
         {draft !== wall && (
           <line
             x1={draft.line.start.x}
@@ -301,6 +378,31 @@ export default function FloorEditor() {
             pointerEvents="none"
           />
         )}
+        {attached.length > 0 &&
+          wallBasis(draft).length > 0 &&
+          attached.map((p) => {
+            const t = wallBasis(draft),
+              old = wallBasis(wall);
+            const center =
+              t.length * (t.x * old.x + t.z * old.z < 0 ? 1 - p.u / old.length : p.u / old.length);
+            const half = outerSize(p).width / 2;
+            const side =
+              p.side *
+              (t.x * old.x + t.z * old.z < 0 ? -1 : 1) *
+              ((draft.thickness ?? 0.25) / 2 + 0.06);
+            return (
+              <line
+                key={p.id}
+                pointerEvents="none"
+                stroke="#367f79"
+                strokeWidth=".085"
+                x1={draft.line.start.x + (center - half) * t.x - side * t.z}
+                x2={draft.line.start.x + (center + half) * t.x - side * t.z}
+                y1={draft.line.start.y + (center - half) * t.z + side * t.x}
+                y2={draft.line.start.y + (center + half) * t.z + side * t.x}
+              />
+            );
+          })}
         <circle
           cx={nav.entrance.x + state.width / 2}
           cy={nav.entrance.z + state.height / 2}
@@ -309,6 +411,12 @@ export default function FloorEditor() {
           pointerEvents="none"
         />
       </svg>
+      {!!attached.length && (
+        <small>
+          {attached.length} attached {attached.length === 1 ? 'work' : 'works'} · Frames move with
+          this wall and keep their hanging height where possible.
+        </small>
+      )}
       <label>
         Selected wall
         <select
@@ -330,8 +438,7 @@ export default function FloorEditor() {
           (['x', 'y'] as const).map((a) => (
             <label key={k + a}>
               {k} {a} (m)
-              <input
-                type="number"
+              <NumberField
                 step=".25"
                 value={draft.line[k][a]}
                 onChange={(e) => coord(k, a, Number(e.target.value))}
@@ -342,8 +449,7 @@ export default function FloorEditor() {
         {(['height', 'thickness'] as const).map((k) => (
           <label key={k}>
             Wall {k} (m)
-            <input
-              type="number"
+            <NumberField
               step=".05"
               value={draft[k] ?? (k === 'height' ? 2.25 : 0.25)}
               onChange={(e) => setDraft({ ...draft, [k]: Number(e.target.value) })}
@@ -354,8 +460,7 @@ export default function FloorEditor() {
       <div className="studio-controls">
         <label>
           Opening from (m)
-          <input
-            type="number"
+          <NumberField
             step=".05"
             value={opening.start}
             onChange={(e) => setOpening({ ...opening, start: Number(e.target.value) })}
@@ -363,8 +468,7 @@ export default function FloorEditor() {
         </label>
         <label>
           Opening to (m)
-          <input
-            type="number"
+          <NumberField
             step=".05"
             value={opening.end}
             onChange={(e) => setOpening({ ...opening, end: Number(e.target.value) })}
@@ -407,8 +511,7 @@ export default function FloorEditor() {
         <div className="studio-controls">
           <label>
             Split distance (m)
-            <input
-              type="number"
+            <NumberField
               step=".25"
               value={split}
               onChange={(e) => setSplit(Number(e.target.value))}
@@ -459,8 +562,7 @@ export default function FloorEditor() {
           {(['width', 'height'] as const).map((k) => (
             <label key={k}>
               Floor {k} (m)
-              <input
-                type="number"
+              <NumberField
                 min="4"
                 max="30"
                 step=".25"
@@ -520,8 +622,7 @@ function StairEditor({
         {(['x', 'z'] as const).map((axis) => (
           <label key={axis}>
             Stair {axis} (m)
-            <input
-              type="number"
+            <NumberField
               step=".25"
               min="0"
               value={draft[axis]}
@@ -615,14 +716,21 @@ function Finishes({ wallId }: { wallId: string }) {
             </select>
           </label>
           {'color' in finish && (
-            <label>
-              Wall color
-              <input
-                type="color"
+            <>
+              <label>
+                Wall color
+                <input
+                  type="color"
+                  value={finish.color}
+                  onChange={(e) => setFinish({ color: e.target.value })}
+                />
+              </label>
+              <ColorTools
+                label="Wall color"
                 value={finish.color}
-                onChange={(e) => setFinish({ color: e.target.value })}
+                change={(color) => setFinish({ color })}
               />
-            </label>
+            </>
           )}
           <button
             disabled={scope === 'selected' && !Object.keys(state.selectedWallIds).length}
@@ -648,7 +756,7 @@ function Finishes({ wallId }: { wallId: string }) {
             Mood
             <select
               value={draft.mood}
-              onChange={(e) => setDraft(moods[e.target.value as Lighting['mood']])}
+              onChange={(e) => setDraft({ ...draft, ...moods[e.target.value as Lighting['mood']] })}
             >
               {Object.keys(moods).map((m) => (
                 <option key={m}>{m}</option>

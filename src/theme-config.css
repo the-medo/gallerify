@@ -1266,3 +1266,44 @@ kbd {
     padding: 2px;
   }
 }
+.arrange-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.arrange-bar button,
+.arrange-bar select {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 9px;
+  min-height: 34px;
+}
+.arrange-bar button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--surface);
+}
+.arrange-bar select {
+  flex: 1 1 125px;
+  width: 135px;
+}
+.arrange-bar label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.arrange-bar small {
+  font-size: 11px;
+  flex-basis: 100%;
+}
+.arrange-bar button:disabled {
+  opacity: 0.5;
+}

@@ -44,12 +44,16 @@ export function arrangementIssue(
   changed: ArtworkPlacement[],
   all: ArtworkPlacement[],
   walls: WallMap,
+  allowOverlap = false,
 ) {
   if (all.length > 200) return 'A gallery can hold 200 placements.';
   for (const p of changed) {
     const issue = placementIssue(p, walls);
     if (issue) return issue;
-    if (all.some((other) => p.id !== other.id && placementsOverlap(p, other, walls)))
+    if (
+      !allowOverlap &&
+      all.some((other) => p.id !== other.id && placementsOverlap(p, other, walls))
+    )
       return 'The outer edges overlap another artwork. Allow more space.';
   }
   return null;

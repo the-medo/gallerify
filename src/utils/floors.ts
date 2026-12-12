@@ -19,11 +19,13 @@ export const floorsOf = (
   { walls: scene.walls, floorTextureId: scene.floorTextureId, roomFinishes: scene.roomFinishes },
   ...(scene.upperFloors ?? []),
 ];
+export const ceilingHeight = (plan: FloorPlan) =>
+  Math.max(2.6, ...plan.walls.map((w) => w.height ?? 2.25));
 export function floorElevations(plans: FloorPlan[]) {
   let y = 0;
   return plans.map((plan) => {
     const base = y;
-    y += Math.max(2.6, ...plan.walls.map((w) => w.height ?? 2.25)) + 0.25;
+    y += ceilingHeight(plan) + 0.25;
     return base;
   });
 }
@@ -250,5 +252,26 @@ export function subtractRect(r: Rect, cut?: Rect): Rect[] {
     { x: r.x, z, width: x - r.x, depth: bottom - z },
     { x: right, z, width: r.x + r.width - right, depth: bottom - z },
   ].filter((piece) => piece.width > 0 && piece.depth > 0);
+}
+export function cutCourtyards(
+  rect: Rect,
+  scene: Pick<ExhibitionScene, 'architecture'>,
+  floor: number,
+) {
+  let pieces = [rect];
+  for (const court of scene.architecture?.courtyards ?? [])
+    if (court.floor === floor) pieces = pieces.flatMap((r) => subtractRect(r, court));
+  return pieces;
+}
+export function ceilingPanels(scene: ExhibitionScene, floor: number) {
+  const { width, height } = scene.dimensions;
+  const stair = scene.upperFloors?.[floor]?.stair;
+  let pieces = subtractRect(
+    { x: 0, z: 0, width, depth: height },
+    stair && stairRect(stair),
+  ).flatMap((r) => cutCourtyards(r, scene, floor));
+  for (const r of scene.architecture?.rooflights ?? [])
+    if (r.floor === floor) pieces = pieces.flatMap((p) => subtractRect(p, r));
+  return pieces;
 }
 export const eyeAt = (elevation: number) => elevation + EYE_HEIGHT;

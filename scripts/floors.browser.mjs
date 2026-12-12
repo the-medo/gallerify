@@ -120,6 +120,10 @@ export async function verifyFloors({ page, browser, origin }) {
     await button(walk, 'Back to entrance').tap();
     await expect(walk.locator('.walk-eyebrow')).toHaveText('Ground floor');
     await button(walk, 'Exit').tap();
+    await visitor.goto(link + '?work=' + setup.placements[0].id);
+    await expect(button(walk, 'Start tour')).toBeEnabled({ timeout: 30000 });
+    await expect(walk.locator('.walk-eyebrow')).toHaveText('Floor 2');
+    await button(walk, 'Exit').tap();
   } finally {
     await guest.close();
   }

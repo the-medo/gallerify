@@ -1,3 +1,6 @@
+import { schemes } from '../src/lib/interiors.ts';
+import { modelFixture } from '../scripts/model-fixture.ts';
+import { defaultLamp, defaults } from '../src/lib/experience.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readdir, rename, rm } from 'node:fs/promises';
@@ -113,6 +116,14 @@ test('uploads are private, idempotent, persistent and expose only processed medi
   const path = artworkMediaUrl(artwork, 'inspection');
   assert.equal((await app.request(path)).status, 401);
   assert.equal((await app.request(path, 'GET', undefined, app.other)).status, 404);
+  assert.equal((await app.request(path, 'HEAD')).status, 401);
+  assert.equal((await app.request(path, 'HEAD', undefined, app.other)).status, 404);
+  assert.equal((await app.request(path, 'HEAD', undefined, app.owner)).status, 200);
+  assert.equal(
+    (await app.request(path.replace('/inspection', '/original'), 'HEAD', undefined, app.owner))
+      .status,
+    404,
+  );
   const media = await app.request(path, 'GET', undefined, app.owner);
   assert.equal(media.status, 200);
   assert.equal(media.headers.get('cache-control'), 'private, no-store');
@@ -324,7 +335,7 @@ test('old gallery documents gain an empty placements collection without losing f
   const result = await (
     await app.request('/api/galleries/' + id, 'GET', undefined, app.owner)
   ).json();
-  assert.equal(result.setup.schemaVersion, 4);
+  assert.equal(result.setup.schemaVersion, 12);
   assert.deepEqual(result.setup.placements, []);
   assert.equal(result.setup.floorTextureId, '3');
   const save = (revision: number, document: unknown) =>
@@ -350,6 +361,43 @@ test('old gallery documents gain an empty placements collection without losing f
   const withRooms = { ...studio, roomFinishes: [{ x: 1, z: 1, textureId: '5' }] };
   assert.equal((await save(3, withRooms)).status, 200);
   assert.equal((await save(4, { ...studio, schemaVersion: 3 })).status, 409);
+  assert.equal(
+    (await save(4, { ...withRooms, experience: { ...defaults, signature: 'Artist' } })).status,
+    200,
+  );
+  assert.equal((await save(5, { ...withRooms, schemaVersion: 4 })).status, 409);
+  const lit = {
+    ...withRooms,
+    lighting: {
+      ...studio.lighting,
+      sun: { period: 'day', direction: 90, altitude: 60, intensity: 1, shadows: true },
+    },
+  };
+  assert.equal((await save(5, lit)).status, 200);
+  assert.equal((await save(6, { ...withRooms, schemaVersion: 5 })).status, 409);
+  const glazed = {
+    ...lit,
+    walls: lit.walls.map((w: object, i: number) => (i === 0 ? { ...w, glass: true } : w)),
+  };
+  assert.equal((await save(6, glazed)).status, 200);
+  assert.equal((await save(7, { ...lit, schemaVersion: 6 })).status, 409);
+  const pendant = {
+    kind: 'pendant',
+    id: crypto.randomUUID(),
+    floor: 0,
+    x: 6,
+    z: 4.5,
+    rotated: false,
+    lamp: defaultLamp('pendant'),
+  };
+  assert.equal(
+    (await save(7, { ...glazed, experience: { ...defaults, objects: [pendant] } })).status,
+    200,
+  );
+  assert.equal((await save(8, { ...glazed, schemaVersion: 7 })).status, 409);
+  const interiors = [{ ...schemes.Midnight, x: 6, z: 4.5, floor: 0 }];
+  assert.equal((await save(8, { ...glazed, experience: { ...defaults, interiors } })).status, 200);
+  assert.equal((await save(9, { ...glazed, schemaVersion: 9 })).status, 409);
 });
 
 test('publication switches a complete snapshot, scopes visitor media and revokes the stable link', async (t) => {
@@ -453,6 +501,10 @@ test('publication switches a complete snapshot, scopes visitor media and revokes
   const [ownerDir] = await readdir(directory);
   const imagePath = join(directory, ownerDir, art.id, art.mediaVersion, 'inspection');
   await rename(imagePath, imagePath + '.missing');
+  assert.equal(
+    (await app.request(artworkMediaUrl(art, 'inspection'), 'HEAD', undefined, app.owner)).status,
+    503,
+  );
   assert.equal((await publish(2, first.generation)).status, 503);
   assert.deepEqual(await visitor(), live);
   await rename(imagePath + '.missing', imagePath);
@@ -486,4 +538,194 @@ test('publication switches a complete snapshot, scopes visitor media and revokes
   assert.equal((await app.request(media)).status, 200);
   app.restart();
   assert.deepEqual(await visitor(), restored.live);
+});
+
+test('private model files and display art are checked on save, scoped on publication, and protected during deletion', async (t) => {
+  const app = await fixture();
+  t.after(() => app.close());
+  const { glb, gltf } = modelFixture();
+  const upload = (buffer: Buffer, session = app.owner) =>
+    app.request('/api/models', 'POST', buffer, session, {
+      'Content-Type': 'application/octet-stream',
+      'X-Model-Name': 'Knot',
+    });
+  assert.equal((await upload(glb, '')).status, 401);
+  assert.equal((await upload(Buffer.from('not a model'))).status, 400);
+  assert.equal((await upload(gltf('https://example.test/remote.bin'))).status, 400);
+  const added = await upload(glb);
+  assert.equal(added.status, 201);
+  const model = await added.json();
+  const second = await (await upload(gltf())).json();
+  const foreign = await (await upload(glb, app.other)).json();
+  const route = '/api/models/' + model.id;
+  assert.equal((await app.request(route, 'HEAD', undefined, app.owner)).status, 200);
+  assert.equal((await app.request(route, 'HEAD', undefined, app.other)).status, 404);
+  assert.equal((await app.request(route, 'HEAD')).status, 401);
+  app.restart();
+  assert.equal(
+    (await app.request('/api/models', 'GET', undefined, app.owner).then((r) => r.json())).length,
+    2,
+  );
+  assert.equal((await app.request(route, 'GET', undefined, app.other)).status, 404);
+  assert.equal((await app.request(route, 'DELETE', undefined, app.other)).status, 404);
+  assert.deepEqual(
+    Buffer.from(await (await app.request(route, 'GET', undefined, app.owner)).arrayBuffer()),
+    glb,
+  );
+  const art = await (await app.upload()).json();
+  const other = await (await app.upload(crypto.randomUUID(), app.image, app.other)).json();
+  const gallery = crypto.randomUUID(),
+    path = '/api/galleries/' + gallery;
+  await app.request('/api/galleries', 'POST', { id: gallery }, app.owner);
+  const setup = defaultGallerySetup();
+  const replica = {
+    kind: 'custom',
+    modelId: model.id,
+    x: 6,
+    z: 4.5,
+    id: crypto.randomUUID(),
+    floor: 0,
+    rotated: false,
+    angle: 18,
+  };
+  const print = {
+    kind: 'panel',
+    artworkId: art.id,
+    x: 6,
+    z: 1,
+    id: crypto.randomUUID(),
+    floor: 0,
+    rotated: false,
+  };
+  const save = (revision: number, objects: object[], schemaVersion = 9) =>
+    app.request(
+      path,
+      'PUT',
+      {
+        name: 'Display gallery',
+        revision,
+        setup: { ...setup, schemaVersion, experience: { ...defaults, objects } },
+      },
+      app.owner,
+    );
+  assert.equal((await save(1, [{ ...replica, modelId: foreign.id }])).status, 400);
+  assert.equal((await save(1, [{ ...print, artworkId: other.id }])).status, 400);
+  assert.equal((await save(1, [print, replica])).status, 200);
+  assert.equal((await save(2, [], 8)).status, 409);
+  const del = (p: string) => app.request(p, 'DELETE', undefined, app.owner);
+  assert.equal((await del(route)).status, 409);
+  assert.equal((await del('/api/artworks/' + art.id)).status, 409);
+  const publish = (revision: number, generation: number) =>
+    app.request(
+      path + '/publication',
+      'PUT',
+      {
+        revision,
+        generation,
+        details: {
+          title: 'Private collection',
+          introduction: '',
+          visibility: 'unlisted',
+          artist: '',
+          bio: '',
+          contact: '',
+        },
+      },
+      app.owner,
+    );
+  const published = await publish(2, 0);
+  assert.equal(published.status, 200);
+  const live = await published.json(),
+    url = '/api/exhibitions/' + live.slug;
+  assert.equal(live.live.artworks[0].id, art.id);
+  assert.deepEqual(
+    Buffer.from(await (await app.request(url + '/models/' + model.id)).arrayBuffer()),
+    glb,
+  );
+  assert.equal((await app.request(url + '/models/' + second.id)).status, 404);
+  assert.equal((await save(2, [{ ...replica, modelId: second.id }])).status, 200);
+  assert.equal((await del(route)).status, 409);
+  assert.equal((await del('/api/artworks/' + art.id)).status, 409);
+  assert.equal((await publish(3, 1)).status, 200);
+  assert.equal((await app.request(url + '/models/' + model.id)).status, 404);
+  assert.equal((await app.request(url + '/models/' + second.id)).status, 200);
+  assert.equal((await del(route)).status, 200);
+  assert.equal((await del('/api/artworks/' + art.id)).status, 200);
+  assert.equal(
+    (await app.request(path + '/publication', 'DELETE', { generation: 2 }, app.owner)).status,
+    200,
+  );
+  assert.equal((await app.request(url + '/models/' + second.id)).status, 404);
+});
+
+test('atmosphere assets, visual history and named versions are private and survive restart', async (t) => {
+  const app = await fixture();
+  t.after(() => app.close());
+  const id = crypto.randomUUID(),
+    sky = crypto.randomUUID(),
+    path = '/api/galleries/' + id,
+    history = path + '/versions';
+  await app.request('/api/galleries', 'POST', { id }, app.owner);
+  await app.upload(sky);
+  const setup = {
+    ...defaultGallerySetup(),
+    experience: {
+      ...defaults,
+      atmosphere: {
+        weather: 'rain',
+        density: 0.65,
+        fog: 0.25,
+        cycle: true,
+        hour: 15,
+        minutes: 5,
+        rotation: 90,
+        panorama: sky,
+      },
+    },
+  };
+  const save = (revision: number, data: unknown) =>
+    app.request(path, 'PUT', { name: 'Clouds', setup: data, revision }, app.owner);
+  const checkpoint = (revision: number, label: string) =>
+    app.request(history, 'POST', { revision, label }, app.owner);
+  assert.equal((await save(1, setup)).status, 200);
+  assert.equal((await checkpoint(2, 'Windy')).status, 200);
+  assert.equal((await checkpoint(1, 'Stale')).status, 409);
+  assert.equal(
+    (await app.request('/api/artworks/' + sky, 'DELETE', undefined, app.owner)).status,
+    409,
+  );
+  assert.equal((await save(2, { ...defaultGallerySetup(), schemaVersion: 10 })).status, 409);
+  const foreign = crypto.randomUUID();
+  await app.upload(foreign, app.image, app.other);
+  assert.equal(
+    (
+      await save(2, {
+        ...setup,
+        experience: {
+          ...setup.experience,
+          atmosphere: { ...setup.experience.atmosphere, panorama: foreign },
+        },
+      })
+    ).status,
+    400,
+  );
+  for (let i = 2; i < 23; i++) assert.equal((await save(i, defaultGallerySetup())).status, 200);
+  app.restart();
+  for (const url of [history, history + '/2']) {
+    assert.equal((await app.request(url, 'GET', undefined, app.other)).status, 404);
+    assert.equal((await app.request(url, 'GET')).status, 401);
+  }
+  const rows = await (await app.request(history, 'GET', undefined, app.owner)).json();
+  assert.equal(rows.length, 17);
+  assert.equal(rows.at(-1).label, 'Windy');
+  assert.deepEqual(
+    (await (await app.request(history + '/2', 'GET', undefined, app.owner)).json()).experience
+      .atmosphere,
+    setup.experience.atmosphere,
+  );
+  assert.equal(
+    (await app.request('/api/artworks/' + sky, 'DELETE', undefined, app.owner)).status,
+    200,
+  );
+  assert.equal((await app.request(history + '/2', 'GET', undefined, app.owner)).status, 409);
 });

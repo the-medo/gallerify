@@ -1,11 +1,36 @@
+import type { Architecture } from '../utils/architecture.ts';
+import type { Experience, FloorPoint } from './experience.ts';
 export type Frame = {
-  style: 'black' | 'white' | 'wood' | 'none';
+  style: 'black' | 'white' | 'gold' | 'wood' | 'none';
   thickness: number;
   depth: number;
   mount: number;
 };
-export const frameColors = { black: '#242321', white: '#eeeae4', wood: '#99683f', none: '#ffffff' };
+export const frameColors = {
+  black: '#242321',
+  white: '#eeeae4',
+  wood: '#99683f',
+  gold: '#c99742',
+  none: '#ffffff',
+};
+export type Sunlight = {
+  period: 'day' | 'night';
+  direction: number;
+  altitude: number;
+  intensity: number;
+  shadows: boolean;
+};
+export const daylight: Sunlight = {
+  period: 'day',
+  direction: 48,
+  altitude: 52,
+  intensity: 1,
+  shadows: true,
+};
+export type RoomLight = FloorPoint & { brightness: number; warmth: number };
 export type Lighting = {
+  sun?: Sunlight;
+  rooms?: RoomLight[];
   mood: 'neutral' | 'warm' | 'dramatic';
   brightness: number;
   warmth: number;
@@ -25,6 +50,8 @@ export type TourStop = {
   anchor?: string;
 };
 export type StudioSettings = {
+  architecture?: Architecture;
+  experience?: Experience;
   lighting?: Lighting;
   entrance?: { x: number; z: number };
   tour?: TourStop[];

@@ -49,7 +49,7 @@ export default function FloorPicker({ manage = false }: { manage?: boolean }) {
               window.confirm(
                 'Remove ' +
                   floorName(active) +
-                  ' and its staircase? Artwork on this floor returns to your library.',
+                  ' with its staircase, chapters and furnishings? Artwork on this floor returns to your library.',
               )
             ) {
               useStore.getState().removeTopFloor();

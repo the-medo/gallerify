@@ -1,7 +1,8 @@
+import { PerspectiveCamera } from 'three';
 import type { Viewpoint } from '../../lib/studio.ts';
 import type { navigation } from '../../utils/navigation.ts';
 import { tourLeg } from '../../utils/tour.ts';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { ExhibitionScene } from '../../lib/publication.ts';
@@ -25,6 +26,8 @@ const movementKeys = new Set([
 
 export default function WalkingCamera({
   nav,
+  startAt,
+  pose,
   onFloor,
   tourView,
   reduced,
@@ -37,6 +40,8 @@ export default function WalkingCamera({
 }: {
   setup: ExhibitionScene;
   onFloor: (index: number) => void;
+  startAt?: Viewpoint | null;
+  pose: MutableRefObject<Viewpoint>;
   nav: ReturnType<typeof navigation>;
   tourView: Viewpoint | null;
   reduced: boolean;
@@ -48,8 +53,17 @@ export default function WalkingCamera({
   enabled?: boolean;
 }) {
   const camera = useThree((state) => state.camera);
+  const aspect = useThree((state) => state.size.width / state.size.height);
+  useLayoutEffect(() => {
+    // Keep at least a 56° horizontal field of view on portrait screens.
+    if (camera instanceof PerspectiveCamera && aspect > 0) {
+      const vertical = 2 * Math.atan(Math.tan((28 * Math.PI) / 180) / aspect);
+      camera.fov = Math.max(70, Math.min(110, (vertical * 180) / Math.PI));
+      camera.updateProjectionMatrix();
+    }
+  }, [aspect, camera]);
   const canvas = useThree((state) => state.gl.domElement);
-  const { entrance } = nav;
+  const entrance = !restart && startAt ? startAt : nav.entrance;
   const motion = useRef<{ leg: ReturnType<typeof tourLeg>; elapsed: number; done: boolean } | null>(
     null,
   );
@@ -57,14 +71,17 @@ export default function WalkingCamera({
   const keys = useRef(new Set<string>());
   const look = useRef({ yaw: 0, pitch: 0 });
 
-  useEffect(() => {
-    camera.position.set(entrance.x, EYE_HEIGHT, entrance.z);
-    camera.rotation.set(0, 0, 0, 'YXZ');
-    look.current = { yaw: 0, pitch: 0 };
+  useLayoutEffect(() => {
+    const initial =
+      !restart && startAt ? startAt : { ...entrance, y: EYE_HEIGHT, pitch: 0, yaw: 0 };
+    camera.position.set(initial.x, initial.y, initial.z);
+    camera.rotation.set(initial.pitch, initial.yaw, 0, 'YXZ');
+    look.current = { yaw: initial.yaw, pitch: initial.pitch };
+    pose.current = { ...initial };
     keys.current.clear();
     input.current.clear();
     onReady();
-  }, [camera, entrance, restart, input, onReady]);
+  }, [camera, entrance, restart, input, onReady, startAt, pose]);
 
   useEffect(() => {
     motion.current = null;
@@ -154,6 +171,11 @@ export default function WalkingCamera({
 
   useFrame((_, delta) => {
     if (!enabled) return;
+    pose.current.x = camera.position.x;
+    pose.current.y = camera.position.y;
+    pose.current.z = camera.position.z;
+    pose.current.yaw = look.current.yaw;
+    pose.current.pitch = look.current.pitch;
     const floor = nav.levelAt(camera.position);
     if (lastFloor.current !== floor) {
       lastFloor.current = floor;

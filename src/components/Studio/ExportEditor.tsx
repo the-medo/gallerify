@@ -1,3 +1,4 @@
+import { worksInScene } from '../../lib/publication.ts';
 import { floorsOf } from '../../utils/floors.ts';
 import { floorTextureMap, wallTextureMap } from '../../utils/textures.ts';
 import {
@@ -135,7 +136,11 @@ function Capture({
   const ready =
     !!source &&
     !renderFailed &&
-    scene.placements.every((p) => loaded[p.id] === 'ready' && artworks[p.artworkId]);
+    worksInScene(scene).every((p) => loaded[p.id] === 'ready' && artworks[p.artworkId]) &&
+    (!scene.experience?.atmosphere?.panorama || loaded.panorama === 'ready') &&
+    (scene.experience?.objects ?? []).every(
+      (o) => o.hidden || !o.modelId || loaded[o.id] === 'ready',
+    );
   async function capture(mode: 'image' | 'video' | 'cover') {
     if (!source || !ready || busy) return;
     const controller = new AbortController();
@@ -248,7 +253,13 @@ function Capture({
             shadows
           >
             <Suspense fallback={null}>
-              <GalleryScene setup={scene} artworks={artworks} slug={slug} onMedia={onMedia} />
+              <GalleryScene
+                setup={scene}
+                artist={artist}
+                artworks={artworks}
+                slug={slug}
+                onMedia={onMedia}
+              />
               <CaptureRig view={view} onReady={setSource} />
             </Suspense>
           </Canvas>
@@ -258,9 +269,11 @@ function Capture({
         <p role="status">
           {renderFailed
             ? '3D capture is unavailable.'
+            : scene.experience?.objects.some((o) => o.modelId && loaded[o.id] === 'failed')
+            ? 'A 3D model failed to load.'
             : Object.values(loaded).includes('failed')
             ? 'An artwork image failed to load.'
-            : 'Waiting for scene textures and artwork images…'}{' '}
+            : 'Waiting for textures, artwork and models…'}{' '}
           <button onClick={retryAssets}>Retry loading</button>
         </p>
       )}
@@ -288,7 +301,7 @@ function Capture({
                       {i + 1}.{' '}
                       {st.caption ||
                         artworks[
-                          scene.placements.find((p) => p.id === st.placementId)?.artworkId ?? ''
+                          worksInScene(scene).find((p) => p.id === st.placementId)?.artworkId ?? ''
                         ]?.title}
                     </option>
                   ))}
@@ -296,7 +309,7 @@ function Capture({
               </label>
               <button
                 onClick={() => {
-                  const v = currentStop && nav.viewFor(currentStop);
+                  const v = stop && nav.workView(stop.placementId);
                   if (v) setView(v);
                   else setMessage('This stop needs a reachable artwork.');
                 }}
@@ -305,17 +318,21 @@ function Capture({
               </button>
               {draft && (
                 <button
-                  disabled={!source || !currentStop}
+                  disabled={!source || !stop}
                   onClick={() => {
                     const v = cameraView(source!.camera);
-                    if (!nav.viewFor(currentStop!, v)) {
+                    if (!nav.workView(stop!.placementId, v)) {
                       setMessage('Choose a reachable view facing the artwork.');
                       return;
                     }
                     s.edit('Capture tour viewpoint', {
                       tour: tour.map((st, i) =>
                         i === selected
-                          ? { ...st, view: v, anchor: anchorKey(scene, currentStop!) }
+                          ? {
+                              ...st,
+                              view: v,
+                              anchor: currentStop ? anchorKey(scene, currentStop) : undefined,
+                            }
                           : st,
                       ),
                     });

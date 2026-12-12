@@ -1,6 +1,10 @@
+import useRecentMaterials from './RecentMaterials.tsx';
+import { PlanArchitecture, PlanWindows } from '../Studio/PlanArchitecture.tsx';
 import { useState } from 'react';
 import { floorMaterials, floorTextureMap } from '../../utils/textures.ts';
-import { inRoom, roomMaterial } from '../../utils/floors.ts';
+import { floors, floorColors } from '../../lib/interiors.ts';
+import { styleInRoom } from '../../utils/interiors.ts';
+import { inRoom, roomMaterial, type FloorRoom } from '../../utils/floors.ts';
 import { wallBasis } from '../../utils/artworkGeometry.ts';
 import { solidIntervals } from '../../utils/wallGeometry.ts';
 import { StairMark } from '../Studio/StairMark.tsx';
@@ -18,7 +22,19 @@ function FloorFinishes() {
     floorTextureId: s.floorTextureId,
     roomFinishes: s.roomFinishes,
   };
+  function pattern(r: FloorRoom) {
+    const paving = styleInRoom(s.experience?.interiors, s.activeFloor, r)?.paving;
+    return paving === 'original' ? undefined : paving;
+  }
+  function roomColor(r: FloorRoom) {
+    const choice = pattern(r);
+    return choice ? floorColors[choice] : finishColors[roomMaterial(plan, r)];
+  }
+  const paving = room && pattern(room);
   const material = room ? roomMaterial(plan, room) : s.floorTextureId;
+  const { choose, recent } = useRecentMaterials('floor', (id: string) =>
+    room ? s.setRoomTexture(room, id) : s.setFloorTexture(id),
+  );
   return (
     <section className="materials-section" aria-label="Floor textures">
       <div className="materials-heading">
@@ -26,7 +42,7 @@ function FloorFinishes() {
           <span>04</span> Floor materials
         </div>
         <span className="selection-count" aria-live="polite">
-          {floorMaterials[material]?.name}
+          {paving ? floors[paving] : floorMaterials[material]?.name}
         </span>
       </div>
       <div className="room-scope">
@@ -69,12 +85,13 @@ function FloorFinishes() {
                     y={a.z}
                     width={a.width}
                     height={a.depth}
-                    fill={finishColors[roomMaterial(plan, r)]}
+                    fill={roomColor(r)}
                     opacity={i === picked ? 1 : 0.72}
                   />
                 ))}
               </g>
             ))}
+            <PlanArchitecture architecture={s.architecture} floor={s.activeFloor} />
             {Object.values(s.walls).flatMap((w) => {
               const b = wallBasis(w);
               return solidIntervals(w, s.walls).map((v, i) => (
@@ -84,12 +101,15 @@ function FloorFinishes() {
                   x2={w.line.start.x + b.x * v.end}
                   y1={w.line.start.y + b.z * v.start}
                   y2={w.line.start.y + b.z * v.end}
-                  stroke="#514d43"
+                  stroke={w.glass ? '#3996a6' : '#514d43'}
                   strokeWidth={w.thickness ?? 0.2}
                   pointerEvents="none"
                 />
               ));
             })}
+            {Object.values(s.walls).map((w) => (
+              <PlanWindows key={w.id} wall={w} />
+            ))}
             {s.upperFloors?.map(
               (f, i) =>
                 (i === s.activeFloor || i + 1 === s.activeFloor) && (
@@ -115,6 +135,7 @@ function FloorFinishes() {
           </svg>
         )}
       </div>
+      {recent}
       <div className="texture-options">
         {Object.entries(floorMaterials).map(([id, m]) => (
           <TextureSelectorCard
@@ -122,13 +143,13 @@ function FloorFinishes() {
             textureId={id}
             name={m.name}
             textureMap={floorTextureMap}
-            onTextureSelect={(id) => (room ? s.setRoomTexture(room, id) : s.setFloorTexture(id))}
-            selected={material === id}
+            onTextureSelect={choose}
+            selected={!paving && material === id}
             disabled={false}
           />
         ))}
       </div>
-      {room && s.roomFinishes?.some((f) => inRoom(room, f)) ? (
+      {room && (paving || s.roomFinishes?.some((f) => inRoom(room, f))) ? (
         <button className="room-reset" onClick={() => s.setRoomTexture(room)}>
           Use floor default
         </button>

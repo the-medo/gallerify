@@ -1,3 +1,5 @@
+import { worksInScene } from '../../lib/publication.ts';
+import { useCinema } from './useCinema.ts';
 import type { Viewpoint } from '../../lib/studio.ts';
 import { eyeAt, floorName } from '../../utils/floors.ts';
 import { navigation } from '../../utils/navigation.ts';
@@ -10,6 +12,7 @@ import GalleryScene from '../Canvas/3D/GalleryScene.tsx';
 import ArtworkInspection from '../Artwork/ArtworkInspection.tsx';
 import WalkingCamera from './WalkingCamera.tsx';
 import type { WalkDirection } from './WalkingCamera.tsx';
+import WalkGuide from './WalkGuide.tsx';
 import './walking.css';
 
 const directions: { direction: WalkDirection; label: string; symbol: string }[] = [
@@ -21,12 +24,16 @@ const directions: { direction: WalkDirection; label: string; symbol: string }[] 
 
 export default function GalleryWalk({
   name,
+  startId,
+  artist,
   setup,
   artworks,
   slug,
   onExit,
 }: {
   name: string;
+  startId?: string;
+  artist?: string;
   setup: ExhibitionScene;
   artworks: Record<string, DisplayArtwork>;
   slug?: string;
@@ -36,9 +43,12 @@ export default function GalleryWalk({
   const exitButton = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const input = useRef(new Set<WalkDirection>());
+  const [labels, setLabels] = useState(setup.experience?.labels ?? setup.schemaVersion >= 5);
+  const [notice, setNotice] = useState('');
+  const [inspectedPlacement, setInspectedPlacement] = useState<string>();
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const inspected = inspectedId ? artworks[inspectedId] : undefined;
-  const [floor, setFloor] = useState(0);
+
   const [restart, setRestart] = useState(0);
   const [ready, setReady] = useState(false);
   const [mouseLook, setMouseLook] = useState(false);
@@ -46,6 +56,23 @@ export default function GalleryWalk({
   const onReady = useCallback(() => setReady(true), []);
 
   const nav = useMemo(() => navigation(setup), [setup]);
+  const works = useMemo(() => worksInScene(setup), [setup]);
+  const startAt = useMemo(() => {
+    return startId ? nav.workView(startId) : null;
+  }, [nav, startId]);
+  // Start at the requested viewpoint even while room textures are loading.
+  const cameraOptions = useMemo(() => {
+    const initial = startAt ?? { ...nav.entrance, y: 1.6, pitch: 0, yaw: 0 };
+    return {
+      fov: 70,
+      near: 0.05,
+      far: 150,
+      position: [initial.x, initial.y, initial.z] as [number, number, number],
+      rotation: [initial.pitch, initial.yaw, 0, 'YXZ'] as [number, number, number, 'YXZ'],
+    };
+  }, [startAt, nav]);
+  const [floor, setFloor] = useState(() => (startAt ? nav.levelAt(startAt) : 0));
+  const pose = useRef<Viewpoint>(startAt ?? { ...nav.entrance, y: 1.6, yaw: 0, pitch: 0 });
   const [destination, setDestination] = useState<Viewpoint | null>(null);
   const [stop, setStop] = useState<number | null>(null);
   const [running, setRunning] = useState(false),
@@ -54,7 +81,12 @@ export default function GalleryWalk({
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   const stops = setup.tour ?? [];
+  const screen = useCinema(dialog, ready, running, !!inspected);
   const current = stop === null ? null : stops[stop];
+  const caption =
+    current &&
+    (current.caption ||
+      artworks[works.find((p) => p.id === current.placementId)?.artworkId ?? '']?.title);
   const view = useMemo(() => (current ? nav.stopView(current) : null), [nav, current]);
   const pause = useCallback(() => {
     setRunning(false);
@@ -64,6 +96,23 @@ export default function GalleryWalk({
     setArrived(true);
     setDestination(null);
   }, []);
+  const walkTo = (target: Viewpoint | null) => {
+    if (!target || !nav.path(pose.current, target)) {
+      setNotice('Choose a clear, reachable spot.');
+      return;
+    }
+    setNotice('');
+    setStop(null);
+    setRunning(false);
+    setInspectedId(null);
+    setDestination({ ...target });
+    canvas.current?.focus({ preventScroll: true });
+  };
+  const walkToWork = (id?: string) => {
+    if (id) walkTo(nav.workView(id));
+  };
+  const walkToFloor = (point: { x: number; z: number }, level: number) =>
+    walkTo({ ...point, y: eyeAt(nav.elevations[level]), yaw: pose.current.yaw, pitch: 0 });
   const jump = (index: number) => {
     setDestination(null);
     setStop(index);
@@ -117,7 +166,9 @@ export default function GalleryWalk({
 
   return (
     <dialog
-      className="gallery-walk"
+      className={
+        'gallery-walk' + (screen.hidden ? ' controls-hidden' : '') + (running ? ' touring' : '')
+      }
       ref={dialog}
       aria-labelledby="walk-title"
       aria-describedby="walk-instructions"
@@ -142,7 +193,7 @@ export default function GalleryWalk({
             },
           })}
           shadows
-          camera={{ fov: 70, near: 0.05, far: 150 }}
+          camera={cameraOptions}
           dpr={[1, 2]}
           onCreated={({ gl }) => {
             canvas.current = gl.domElement;
@@ -152,12 +203,16 @@ export default function GalleryWalk({
           <Suspense fallback={null}>
             <GalleryScene
               slug={slug}
+              showLabels={labels}
+              artist={artist}
+              onFloorClick={walkToFloor}
               setup={setup}
               artworks={artworks}
               onArtworkClick={(id) => {
-                const placement = setup.placements.find((item) => item.id === id);
+                const placement = works.find((item) => item.id === id);
                 if (placement) {
                   pause();
+                  setInspectedPlacement(placement.id);
                   setInspectedId(placement.artworkId);
                 }
               }}
@@ -165,6 +220,8 @@ export default function GalleryWalk({
             <WalkingCamera
               setup={setup}
               nav={nav}
+              startAt={startAt}
+              pose={pose}
               onFloor={setFloor}
               tourView={destination ?? (running ? view : null)}
               reduced={reduced}
@@ -195,6 +252,20 @@ export default function GalleryWalk({
             </div>
           </div>
           <div className="walk-actions">
+            <button
+              type="button"
+              aria-pressed={screen.cinema}
+              title="Automatically hide controls when idle. Press H to toggle controls."
+              onClick={() => screen.setCinema(!screen.cinema)}
+            >
+              Cinema
+            </button>
+            {document.fullscreenEnabled && (
+              <button type="button" onClick={screen.toggle}>
+                {screen.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              </button>
+            )}
+            {screen.error && <span role="status">{screen.error}</span>}
             {nav.plans.length > 1 && (
               <select
                 aria-label="Visit floor"
@@ -207,9 +278,13 @@ export default function GalleryWalk({
                   const landing = nav.plans[i].entrance;
                   const plan = i ? setup.upperFloors![i - 1] : setup;
                   const wallIds = new Set(plan.walls.map((w) => w.id));
-                  const view = setup.placements
-                    .filter((p) => wallIds.has(p.wallId))
-                    .map((p) => nav.viewFor(p))
+                  const view = [
+                    ...setup.placements.filter((p) => wallIds.has(p.wallId)),
+                    ...(setup.experience?.objects ?? []).filter(
+                      (o) => o.artworkId && o.floor === i,
+                    ),
+                  ]
+                    .map((p) => nav.workView(p.id))
                     .filter((v): v is Viewpoint => !!v)
                     .sort(
                       (a, b) =>
@@ -234,17 +309,18 @@ export default function GalleryWalk({
                 ))}
               </select>
             )}
-            {setup.placements.length > 0 && (
+            {works.length > 0 && (
               <select
                 aria-label="Inspect artwork"
                 value=""
                 onChange={(event) => {
                   pause();
+                  setInspectedPlacement(works.find((p) => p.artworkId === event.target.value)?.id);
                   setInspectedId(event.target.value);
                 }}
               >
                 <option value="">Inspect artwork…</option>
-                {Array.from(new Set(setup.placements.map((item) => item.artworkId))).map((id) => (
+                {Array.from(new Set(works.map((item) => item.artworkId))).map((id) => (
                   <option value={id} key={id} disabled={!artworks[id]}>
                     {artworks[id]?.title ?? 'Artwork unavailable'}
                   </option>
@@ -269,6 +345,22 @@ export default function GalleryWalk({
           </div>
         </header>
 
+        <WalkGuide
+          setup={setup}
+          floor={floor}
+          pose={pose}
+          labels={labels}
+          setLabels={setLabels}
+          onArt={walkToWork}
+          onPoint={(p) =>
+            walkToFloor(
+              { x: p.x - setup.dimensions.width / 2, z: p.z - setup.dimensions.height / 2 },
+              floor,
+            )
+          }
+          notice={notice}
+          clear={() => setNotice('')}
+        />
         {stops.length > 0 && (
           <aside className="tour-controls">
             {stop === null ? (
@@ -281,11 +373,7 @@ export default function GalleryWalk({
             ) : (
               <>
                 <span aria-live="polite">
-                  {stop + 1} / {stops.length} ·{' '}
-                  {current?.caption ||
-                    artworks[
-                      setup.placements.find((p) => p.id === current?.placementId)?.artworkId ?? ''
-                    ]?.title}
+                  {stop + 1} / {stops.length} · {caption}
                 </span>
                 <button disabled={stop === 0} onClick={() => jump(stop - 1)}>
                   Previous stop
@@ -322,6 +410,19 @@ export default function GalleryWalk({
           </aside>
         )}
       </div>
+      {screen.hidden && running && arrived && caption && (
+        <div className="cinema-caption">
+          <small>
+            {(stop ?? 0) + 1} / {stops.length}
+          </small>
+          {caption}
+        </div>
+      )}
+      {screen.hidden && (
+        <button className="cinema-reveal" aria-label="Show controls" onClick={screen.wake}>
+          •••
+        </button>
+      )}
       {!ready && (
         <div className="walk-loading" role="status">
           Opening gallery…
@@ -372,6 +473,9 @@ export default function GalleryWalk({
         <ArtworkInspection
           slug={slug}
           key={inspected.id}
+          artist={setup.experience?.artist || artist}
+          placementId={inspectedPlacement}
+          onVisit={() => walkToWork(inspectedPlacement)}
           artwork={inspected}
           onClose={() => setInspectedId(null)}
         />

@@ -4,13 +4,20 @@ import { solidIntervals, WALL_THICKNESS } from './wallGeometry.ts';
 
 // Existing walls are centered at y=1 with a height of 2.5; their visible top is 2.25m.
 export const HANGING_TOP = 2.25;
-const MARGIN = 0.04;
+export const FRAME_MARGIN = 0.04;
 const EPSILON = 0.00001;
 
 export function wallBasis(wall: TWall) {
   const { start, end } = wall.line;
   const length = Math.hypot(end.x - start.x, end.y - start.y);
   return { x: (end.x - start.x) / length, z: (end.y - start.y) / length, length };
+}
+
+export function solidFace(wall: TWall, normal: { x: number; y: number; z: number }) {
+  const dir = wallBasis(wall);
+  return (
+    !wall.glass && Math.abs(normal.y) < 0.1 && Math.abs(normal.x * dir.x + normal.z * dir.z) < 0.1
+  );
 }
 
 export function hangingSurface(wall: TWall, walls: WallMap) {
@@ -37,7 +44,7 @@ export function hangingSurface(wall: TWall, walls: WallMap) {
       max = b;
     }
   }
-  return { min: min + MARGIN, max: max - MARGIN, ...tangent };
+  return { min: min + FRAME_MARGIN, max: max - FRAME_MARGIN, ...tangent };
 }
 
 export function outerSize(placement: ArtworkPlacement) {
@@ -92,8 +99,8 @@ export function placementIssue(placement: ArtworkPlacement, walls: WallMap): str
   )
     return 'This artwork extends beyond the wall. Reduce its size or move it inward.';
   if (
-    placement.elevation - height / 2 < MARGIN - EPSILON ||
-    placement.elevation + height / 2 > (wall.height ?? HANGING_TOP) - MARGIN + EPSILON
+    placement.elevation - height / 2 < FRAME_MARGIN - EPSILON ||
+    placement.elevation + height / 2 > (wall.height ?? HANGING_TOP) - FRAME_MARGIN + EPSILON
   )
     return 'Keep the artwork between the floor and the top of the wall.';
   const normal = { x: -surface.z * placement.side, z: surface.x * placement.side };
@@ -108,17 +115,29 @@ export function placementIssue(placement: ArtworkPlacement, walls: WallMap): str
       Math.min(points[0].u, points[1].u) < placement.u + width / 2
     ) {
       if (
-        placement.elevation + height / 2 > (other.height ?? HANGING_TOP) - MARGIN + EPSILON ||
+        placement.elevation + height / 2 > (other.height ?? HANGING_TOP) - FRAME_MARGIN + EPSILON ||
         Math.abs((other.thickness ?? WALL_THICKNESS) - (wall.thickness ?? WALL_THICKNESS)) > EPSILON
       )
         return 'The frame extends past its supporting wall.';
       const direction = Math.sign(points[1].u - points[0].u);
+      if (other.glass) return 'Choose a solid wall for this artwork.';
+      for (const pane of other.windows ?? []) {
+        const a = points[0].u + direction * pane.start,
+          b = points[0].u + direction * pane.end;
+        if (
+          Math.max(a, b) + FRAME_MARGIN > placement.u - width / 2 &&
+          Math.min(a, b) - FRAME_MARGIN < placement.u + width / 2 &&
+          pane.top + FRAME_MARGIN > placement.elevation - height / 2 &&
+          pane.sill - FRAME_MARGIN < placement.elevation + height / 2
+        )
+          return 'A window interrupts this hanging surface.';
+      }
       for (const opening of other.openings ?? []) {
         const a = points[0].u + direction * opening.start,
           b = points[0].u + direction * opening.end;
         if (
-          Math.max(a, b) + MARGIN > placement.u - width / 2 &&
-          Math.min(a, b) - MARGIN < placement.u + width / 2
+          Math.max(a, b) + FRAME_MARGIN > placement.u - width / 2 &&
+          Math.min(a, b) - FRAME_MARGIN < placement.u + width / 2
         )
           return 'A doorway interrupts this hanging surface.';
       }
@@ -145,11 +164,13 @@ export function placementTransform(
   wall: TWall,
   width: number,
   height: number,
+  lift = 0,
 ) {
   const tangent = wallBasis(wall);
   const nx = -tangent.z * placement.side;
   const nz = tangent.x * placement.side;
   const offset =
+    lift +
     (wall.thickness ?? WALL_THICKNESS) / 2 +
     0.012 +
     (placement.frame?.style !== 'none' ? placement.frame?.depth ?? 0 : 0);
@@ -179,4 +200,51 @@ export function placementAtPoint(
       (point.z + height / 2 - wall.line.start.y) * tangent.z,
     elevation: point.y,
   };
+}
+
+export const byStack = (a: ArtworkPlacement, b: ArtworkPlacement) =>
+  (a.stackOrder ?? 0) - (b.stackOrder ?? 0);
+
+// Placement order drives list numbering and the spotlight budget. Only
+// overlapping pieces need a separate, bounded drawing order.
+export function bringFramesForward(placements: ArtworkPlacement[], front: Set<string>) {
+  const ranked = placements
+    .filter((p) => p.stackOrder || front.has(p.id))
+    .sort((a, b) => Number(front.has(a.id)) - Number(front.has(b.id)) || byStack(a, b));
+  const order = new Map(ranked.map((p, i) => [p.id, i + 1]));
+  return placements.map((p) => {
+    const stackOrder = order.get(p.id);
+    return stackOrder === p.stackOrder ? p : { ...p, stackOrder };
+  });
+}
+
+const depth = (p: ArtworkPlacement) => (p.frame && p.frame.style !== 'none' ? p.frame.depth : 0);
+
+// A small depth separation keeps coplanar images from flickering and makes
+// the visible frame the one hit by the next pointer press.
+export function liftAbove(
+  p: ArtworkPlacement,
+  others: ArtworkPlacement[],
+  walls: WallMap,
+  lifts: Map<string, number>,
+) {
+  let lift = 0;
+  for (const q of others) {
+    if (q.id !== p.id && placementsOverlap(p, q, walls)) {
+      lift = Math.max(lift, (lifts.get(q.id) ?? 0) + depth(q) + 0.008);
+    }
+  }
+  return lift;
+}
+export function frameLifts(placements: ArtworkPlacement[], walls: WallMap, front?: string | null) {
+  const lifts = new Map<string, number>(),
+    seen: ArtworkPlacement[] = [];
+  const onFloor = placements.filter((p) => walls[p.wallId]);
+  onFloor.sort((a, b) => Number(a.id === front) - Number(b.id === front) || byStack(a, b));
+  for (const p of onFloor) {
+    const lift = liftAbove(p, seen, walls, lifts);
+    if (lift) lifts.set(p.id, lift);
+    seen.push(p);
+  }
+  return lifts;
 }

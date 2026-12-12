@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Glazing } from './Architecture.tsx';
+import { RoomLighting } from './roomLighting.ts';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useLoader, useThree } from '@react-three/fiber';
 import type { Finish, TWall, WallMap } from '../../../utils/types.ts';
 import { getTexture, wallTextureMap, WALL_TEXTURE_SIZE } from '../../../utils/textures.ts';
-import { solidIntervals, WALL_THICKNESS } from '../../../utils/wallGeometry.ts';
-import { wallBasis, HANGING_TOP } from '../../../utils/artworkGeometry.ts';
+import { wallPanels, WALL_THICKNESS } from '../../../utils/wallGeometry.ts';
+import { wallBasis } from '../../../utils/artworkGeometry.ts';
 
 export default function Wall3d({
   wall,
@@ -12,6 +14,7 @@ export default function Wall3d({
   width,
   height,
   selected = false,
+  blockClicks = false,
   onClick,
 }: {
   wall: TWall;
@@ -19,9 +22,11 @@ export default function Wall3d({
   width: number;
   height: number;
   selected?: boolean;
+  blockClicks?: boolean;
   onClick?: (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const [hover, setHover] = useState(false);
+  const field = useContext(RoomLighting);
   const gl = useThree((s) => s.gl);
   const finishes = useMemo(
     () => [
@@ -49,27 +54,29 @@ export default function Wall3d({
         const color = new THREE.Color('color' in finish ? finish.color : '#ffffff').multiplyScalar(
           onClick ? (selected ? 0.8 : 1) * (hover ? 0.85 : 1) : 1,
         );
-        return new THREE.MeshStandardMaterial({ map, color, roughness: 1 });
+        const material = new THREE.MeshStandardMaterial({ map, color, roughness: 1 });
+        if (field) material.onBeforeCompile = field.apply;
+        return material;
       }),
-    [finishes, textures, gl, selected, hover, onClick],
+    [finishes, textures, gl, selected, hover, onClick, field],
   );
   useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
   const segments = useMemo(() => {
     const tangent = wallBasis(wall),
       rotation = -Math.atan2(tangent.z, tangent.x);
-    const top = wall.height ?? HANGING_TOP,
-      thickness = wall.thickness ?? WALL_THICKNESS;
-    return solidIntervals(wall, walls).map(({ start, end }) => {
+    const thickness = wall.thickness ?? WALL_THICKNESS;
+    if (wall.glass) return [];
+    return wallPanels(wall, walls).map(({ start, end, bottom, top }) => {
       const mid = (start + end) / 2,
         x = wall.line.start.x + tangent.x * mid - width / 2,
         z = wall.line.start.y + tangent.z * mid - height / 2;
-      const geo = new THREE.BoxGeometry(end - start, top + 0.25, thickness);
+      const geo = new THREE.BoxGeometry(end - start, top - bottom, thickness);
       const attrs = geo.attributes,
         pos = new THREE.Vector3(),
         n = new THREE.Vector3();
       const transform = new THREE.Matrix4()
         .makeRotationY(rotation)
-        .setPosition(x, (top - 0.25) / 2, z);
+        .setPosition(x, (top + bottom) / 2, z);
       for (let i = 0; i < attrs.position.count; i++) {
         pos.fromBufferAttribute(attrs.position, i).applyMatrix4(transform);
         n.fromBufferAttribute(attrs.normal, i).transformDirection(transform);
@@ -84,12 +91,30 @@ export default function Wall3d({
         geo.groups.forEach((g) => {
           g.materialIndex = g.materialIndex === 4 ? 1 : g.materialIndex === 5 ? 2 : 0;
         });
-      return { geo, x, z, y: (top - 0.25) / 2, rotation };
+      return { geo, x, z, y: (top + bottom) / 2, rotation };
     });
   }, [wall, walls, width, height]);
   useEffect(() => () => segments.forEach((s) => s.geo.dispose()), [segments]);
+  const click = onClick
+    ? (e: ThreeEvent<MouseEvent>) => {
+        e.stopPropagation();
+        if (e.delta <= 5) onClick(e);
+      }
+    : blockClicks
+    ? (e: ThreeEvent<MouseEvent>) => e.stopPropagation()
+    : undefined;
   return (
     <>
+      {(wall.glass || !!wall.windows?.length) && (
+        <Glazing
+          wall={wall}
+          walls={walls}
+          width={width}
+          height={height}
+          selected={selected}
+          onClick={click}
+        />
+      )}
       {segments.map((s, i) => (
         <mesh
           key={i}
@@ -109,14 +134,7 @@ export default function Wall3d({
               : undefined
           }
           onPointerOut={onClick ? () => setHover(false) : undefined}
-          onClick={
-            onClick
-              ? (e) => {
-                  e.stopPropagation();
-                  if (e.delta <= 5) onClick(e);
-                }
-              : undefined
-          }
+          onClick={click}
         />
       ))}
     </>

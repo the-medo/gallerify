@@ -1,0 +1,92 @@
+.camera-menu {
+  position: relative;
+  z-index: 5;
+}
+.camera-menu summary {
+  padding: 8px;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.camera-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 184px;
+  max-height: min(56dvh, 440px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 24px #19120725;
+  border-radius: 8px;
+  padding: 12px;
+}
+.view-cube {
+  height: 143px;
+  position: relative;
+}
+.view-cube button {
+  position: absolute;
+  left: 50%;
+  width: 66px;
+  transform-origin: top left;
+  line-height: 1;
+}
+.view-cube button:first-child {
+  top: 0;
+  transform: matrix(0.94, 0.4, -1.34, 0.57, 0, 0);
+  height: 46px;
+}
+.view-cube button:nth-child(2) {
+  top: 27px;
+  transform: matrix(0.94, 0.4, 0, 1, -62, 0);
+  height: 50px;
+}
+.view-cube button:nth-child(3) {
+  top: 53px;
+  transform: matrix(0.94, -0.4, 0, 1, 0, 0);
+  height: 50px;
+}
+.view-cube button:last-child {
+  inset: auto 0 0;
+  width: 100%;
+}
+.camera-row {
+  display: flex;
+  gap: 4px;
+}
+.camera-row button:first-child {
+  flex: 1;
+}
+.canvas-viewport.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.canvas-viewport.split > div {
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+.decorate-menu .camera-options {
+  width: min(250px, 90vw);
+  overflow-wrap: anywhere;
+}
+.decorate-menu .frame-tools {
+  display: flex;
+  gap: 6px;
+}
+.decorate-menu .camera-options span {
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+.decorate-menu .camera-options label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.decorate-menu .camera-options select {
+  width: 100%;
+}

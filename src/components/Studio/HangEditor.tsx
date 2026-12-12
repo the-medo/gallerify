@@ -1,3 +1,4 @@
+import NumberField from './NumberField.tsx';
 import SalonPreview from './SalonPreview.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
@@ -129,8 +130,7 @@ export default function HangEditor() {
         </label>
         <label>
           {style === 'salon' ? 'Group center height (m)' : 'Center height (m)'}
-          <input
-            type="number"
+          <NumberField
             min=".05"
             max="6"
             step=".05"

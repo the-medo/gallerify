@@ -2,7 +2,8 @@
 
 Artwork is reusable account-owned media. A gallery stores placements referencing
 artwork IDs, with its own display dimensions and wall coordinates. Uploaded
-originals and all derivatives are private. Public exhibitions are a later task.
+image originals are private. Only derivatives used in the live exhibition are
+available through its visitor routes.
 
 ## Storage
 
@@ -55,11 +56,98 @@ visible only after all media has been written. Deleting an unsaved placement doe
 not remove the reference in the saved gallery; save that gallery before deleting
 the library image.
 
-## Gallery document version 2
+## Private 3D model library
 
-Legacy gallery documents without a version migrate to `schemaVersion: 2` with an
-empty `placements` array. The existing gallery revision remains the optimistic
-save counter and is independent of the document version.
+The authenticated `/api/models` route lists the owner's files on GET. POST accepts
+a GLB or a self-contained glTF 2.0 document with a URL-encoded `X-Model-Name`
+header. The browser embeds local companion files before uploading JSON. The
+server validates the model and its default scene and rejects remote resources.
+Use static triangle meshes with PNG or JPEG textures. The limits are 20 MiB per
+bundled file, 500 MiB of models per owner, 300,000 triangles, 600,000 vertices,
+512 mesh parts, 4,096 pixels per texture dimension and 24 megapixels combined.
+
+The `galleryModel` table stores ownership and metadata. Files use the same private
+storage provider as artwork and the key `ownerId/modelId/modelId/model`. GET and
+DELETE on `/api/models/:id` require ownership. Gallery saves verify ownership of
+every referenced model and image. Saved drafts and live exhibitions block deletion.
+A published model is available as a complete file, including its metadata, through
+`/api/exhibitions/:slug/models/:id` only while the live scene references its ID.
+Use an exhibition-specific export of any model containing private data.
+
+## Gallery documents
+
+Gallery drafts migrate to `schemaVersion: 11` when read. Missing placements
+default to an empty array. The gallery revision remains the optimistic save
+counter and is independent of the document version.
+
+Version 11 adds `experience.atmosphere` and `experience.roomAudio`. The
+optional panorama references an owned artwork. Publication includes its
+media without creating an artwork placement. Each room mix is anchored by
+floor and plan coordinates. Furnishings can store an audio source, volume
+and range in meters, a layer name, lock state and visibility. Fireplaces and
+candles use the same placement rules as other decor. Publication excludes
+hidden objects, their tour stops and editor-only layer and lock settings.
+
+The private `galleryVersion` table stores a copy of the preceding setup in the
+same transaction as a successful revision change. Named snapshots use the
+current saved revision. Each gallery retains 16 automatic versions and 12
+named versions. The authenticated `/api/galleries/{id}/versions` endpoint lists
+snapshot previews and accepts a revision and label by POST. GET on a specific
+revision checks that referenced media still exists in the owner's library
+before returning a restorable document. Restoring goes through the normal
+draft save process. Version history, the model clipboard and floor plan
+source images stay out of public snapshots.
+
+Version 10 adds three optional collections. Published snapshots include all
+three. A save from an older tab returns a conflict if it could erase these edits.
+
+- `experience.interiors` associates each finish with a floor and a point inside
+  a room. It stores paint, panel and accent colors, trim, rail height in meters,
+  floor pattern and an optional `keepWalls` flag. Each side of a straight wall
+  follows the adjacent room without splitting wall IDs or moving placements.
+- `experience.rugs` holds up to 64 rugs. Each has a UUID, floor, center point,
+  dimensions in meters, angle in degrees, pattern and two colors. The rotated
+  footprint affects placement checks. Walking paths remain unchanged.
+- `architecture.rooflights` holds up to 24 top-floor rectangles measured from
+  their upper left corners. Each has a UUID, glazing profile, frame color and
+  one to twelve bays. These rectangles cut only the ceiling.
+
+Version 9 adds optional `angle` in degrees (overriding legacy turns), `lift` in
+meters, `glow` and `groupId` to objects. Resizable pieces support a scale of
+0.2 to 4. A display panel, easel, glass case or pedestal can reference an
+`artworkId`. A standalone custom piece requires a `modelId`, and a glass case or
+pedestal may hold one model in place of an image. The object ID doubles as the
+display placement ID for inspection and deep links. Lamp settings add `shadows`
+and a hanging `drop` in meters. The draft's `experience.presets` stores up to
+12 lighting configurations. Publishing omits this list and retains applied values.
+
+Version 8 expands `experience.objects` to 20 decor models and eight types of
+lamp. Each object has its own UUID and floor. The optional `finish` is a hex RGB
+color. Most decor supports a `scale` of 0.7 to 1.25. The `rotated` and `flipped`
+flags add a quarter turn and a half turn respectively. A lamp requires a `lamp`
+record containing its switch state, RGB color, power, range in meters, beam
+half-angle, yaw and tilt in degrees. Direction starts toward the top of the plan
+and increases clockwise relative to the fixture. The gallery holds up to 12
+lamps within the 80-object limit. Ceiling lights use a separate placement check
+and leave the walking surface clear. Saving from an older tab returns a conflict
+when these model or lighting fields would be lost.
+
+Version 7 adds optional `architecture.curves` and `architecture.courtyards`
+in plan coordinates, and optional `glass` and `windows` on straight walls.
+Window intervals measure from the directed wall start. The sill and top use
+heights above the current floor. Only doorways split a walking barrier.
+Glazing and framed art cannot overlap. Curved walls use a center, radius,
+clockwise start and sweep in degrees. The map and walking bounds sample the
+arc at intervals up to 10 cm. A top-floor courtyard replaces a floor rectangle
+and cuts the same rectangle out of the ceiling. Snapshot publication includes
+all four features. Older clients cannot overwrite a draft using these fields.
+
+Version 6 adds optional `lighting.sun` and `lighting.rooms`. Each room override
+has a floor index and an X/Z point in floor plan meters. The room containing
+that point receives the override. Removing the top floor drops its overrides.
+Replacing the layout clears room overrides. Published snapshots keep their
+own version and settings until the owner republishes. Older clients cannot
+overwrite a draft that already uses the new lighting fields.
 
 A placement contains `id`, `artworkId`, `wallId`, `side`, `u`, `elevation`, `width`,
 and `height`. Positions and sizes use meters. `u` follows the anchor wall from its

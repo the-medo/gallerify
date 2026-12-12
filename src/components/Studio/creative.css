@@ -1,0 +1,198 @@
+.air-editor .mix-range {
+  display: grid;
+  grid-template-columns: 6.4rem minmax(50px, 1fr) 4.1rem;
+  align-items: center;
+  gap: 6px;
+}
+.mix-range output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mix-range input {
+  accent-color: var(--accent);
+  width: 100%;
+  min-width: 0;
+}
+.air-editor .pan-strip {
+  width: 100%;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.weather-strip button {
+  flex: 1;
+}
+.source-audio {
+  border-block: 1px solid #d5c9b4;
+  padding: 9px 0;
+}
+.source-audio summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.source-audio[open] summary {
+  margin-bottom: 10px;
+}
+.air-editor .interior-plan select {
+  max-width: 100%;
+}
+.air-editor .inside-views {
+  flex-wrap: wrap;
+}
+.layer-layout,
+.version-layout {
+  display: grid;
+  grid-template-columns: 1.3fr minmax(290px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.layer-preview .exhibition-map {
+  width: 100%;
+  height: clamp(230px, 43vh, 480px);
+}
+.layer-list,
+.version-list {
+  display: grid;
+  gap: 12px;
+  max-height: 53vh;
+  overflow: auto;
+}
+.layer-list section {
+  border: 1px solid #d5c9b4;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.layer-row {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px;
+  gap: 3px;
+}
+.layer-row button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+}
+.layer-row button:first-child {
+  flex: 1;
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+}
+.layer-row svg {
+  height: 20px;
+  width: 20px;
+  flex-shrink: 0;
+}
+.layer-title {
+  background: #e8dfce;
+}
+.layer-title button:first-child {
+  font-weight: bold;
+}
+.layer-editor .studio-controls input {
+  min-width: 0;
+  max-width: 100%;
+}
+.layer-editor [role='alert'] {
+  color: #98391d;
+}
+@media (max-width: 720px) {
+  .layer-layout,
+  .version-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .layer-preview .exhibition-map {
+    height: 240px;
+  }
+}
+.version-list button {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+}
+.version-list button .exhibition-map {
+  width: 100%;
+  height: 78px;
+  background: #efe5d2;
+  pointer-events: none;
+}
+.version-list span {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.versions-editor .studio-controls small {
+  max-width: 44ch;
+}
+.version-layout > .inside-preview {
+  gap: 10px;
+  display: grid;
+  min-width: 0;
+}
+.trace-panel {
+  background: #e8dfce;
+  border-radius: 6px;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.trace-panel .studio-controls > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.trace-panel input {
+  max-width: 100%;
+}
+.trace-panel .floor-map {
+  cursor: crosshair;
+  margin: auto;
+  width: 100%;
+  max-height: 43vh;
+}
+.trace-panel line[role='button'] {
+  cursor: pointer;
+}
+.trace-panel > button {
+  justify-self: end;
+}
+.walk-stage {
+  height: clamp(320px, 51dvh, 670px);
+  position: relative;
+  touch-action: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #d3c4ae;
+}
+.walk-arrows {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  display: flex;
+  gap: 4px;
+}
+.studio-dialog .walk-arrows button {
+  color: white;
+  background: #211e18b8;
+  border-color: #fff6;
+  touch-action: none;
+  width: 42px;
+  height: 42px;
+  font-size: 19px;
+  user-select: none;
+}
+.walk-tools {
+  min-height: 44px;
+}
+.walk-tools input[type='color'] {
+  height: 35px;
+}
+.walk-edit select {
+  max-width: 100%;
+}

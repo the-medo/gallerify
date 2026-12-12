@@ -1,3 +1,4 @@
+import { worksInScene, modelIds, mediaIds } from '../../lib/publication.ts';
 import { floorName } from '../../utils/floors.ts';
 import { navigation } from '../../utils/navigation.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,6 +36,7 @@ function comparable(value: unknown): string {
 }
 
 export default function PublishPanel({
+  openHealth,
   id,
   name,
   visible,
@@ -44,6 +46,7 @@ export default function PublishPanel({
   name: string;
   visible: boolean;
   prepare: () => Promise<number | null>;
+  openHealth: () => void;
 }) {
   const [status, setStatus] = useState<PublicationStatus | null>(null);
   const [details, setDetails] = useState(initialDetails);
@@ -72,26 +75,28 @@ export default function PublishPanel({
   }, [id, attempt]);
   const visitorUrl = status?.live ? window.location.origin + '/g/' + status.slug : '';
   const settings = { ...details, title: details.title.trim() || name.trim() || 'Untitled gallery' };
-  const ids = [...new Set(setup.placements.map((p) => p.artworkId))];
+  const ids = [...new Set(worksInScene(setup).map((p) => p.artworkId))];
+  const hasModels = modelIds(setup).length > 0;
+  const hasWork = !!ids.length || hasModels;
   const issues = useMemo(() => {
     const issues: string[] = [];
-    if (visible && setup.placements.length) {
+    if (visible && hasWork) {
       const nav = navigation(setup);
       if (!nav.valid) issues.push('Move the entrance onto clear floor space.');
       const floor = nav.connected.indexOf(false);
       if (floor > 0) issues.push('Open a path to the stairs leading to ' + floorName(floor) + '.');
-      const blocked = setup.placements.filter((p) => !nav.viewFor(p));
+      const blocked = worksInScene(setup).filter((p) => !nav.workView(p.id));
       if (blocked.length)
         issues.push(
           'No reachable view for ' +
             [...new Set(blocked.map((p) => library[p.artworkId]?.title ?? 'Artwork'))].join(', ') +
             '. Move the work or open a path.',
         );
-      const broken = setup.tour?.findIndex((st) => !nav.stopView(st)) ?? -1;
+      const broken = exhibitionScene(setup).tour?.findIndex((st) => !nav.stopView(st)) ?? -1;
       if (broken >= 0) issues.push('Repair tour stop ' + (broken + 1) + ' in Studio tools.');
     }
     return issues;
-  }, [visible, setup, library]);
+  }, [visible, setup, library, hasWork]);
   const changed =
     visible &&
     status?.live &&
@@ -99,7 +104,7 @@ export default function PublishPanel({
       comparable({
         details: settings,
         scene: exhibitionScene(setup),
-        artworks: ids.map((id) => library[id] && displayedArtwork(library[id])),
+        artworks: mediaIds(setup).map((id) => library[id] && displayedArtwork(library[id])),
       });
   function update(key: keyof ExhibitionDetails, value: string) {
     editedDetails.current = true;
@@ -224,16 +229,25 @@ export default function PublishPanel({
                 />
               </label>
             </details>
+            <button type="button" onClick={openHealth}>
+              Check gallery health
+            </button>
             {issues.map((text) => (
               <p key={text} role="alert">
                 {text}
               </p>
             ))}
-            {!ids.length && <p>Hang an artwork to publish your exhibition.</p>}
+            {hasModels && (
+              <p>
+                Visitors can access the complete 3D files used in this exhibition, including
+                embedded metadata. Other library models stay private.
+              </p>
+            )}
+            {!hasWork && <p>Display an artwork or model to publish your exhibition.</p>}
             <button
               className="library-create"
               type="submit"
-              disabled={!!issues.length || !ids.length || (!!status.live && !changed)}
+              disabled={!!issues.length || !hasWork || (!!status.live && !changed)}
             >
               {status.live ? 'Publish changes' : 'Publish exhibition'}
             </button>

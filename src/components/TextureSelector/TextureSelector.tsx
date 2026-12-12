@@ -1,3 +1,4 @@
+import useRecentMaterials from './RecentMaterials.tsx';
 import { wallMaterials, wallTextureMap } from '../../utils/textures.ts';
 import TextureSelectorCard from './TextureSelectorCard.tsx';
 import { useStore } from '../../store/store.ts';
@@ -16,6 +17,11 @@ export default function TextureSelector() {
       ? selected[0].textureId
       : undefined;
   });
+  const { choose, recent } = useRecentMaterials(
+    'wall',
+    setWallTexture,
+    previewMode !== '3d' || !selectedCount,
+  );
   return (
     <section className="materials-section" aria-label="Wall textures">
       <div className="materials-heading">
@@ -30,6 +36,7 @@ export default function TextureSelector() {
             : 'Select a wall to begin'}
         </span>
       </div>
+      {recent}
       <div className="texture-options">
         {Object.keys(wallTextureMap).map((id) => (
           <TextureSelectorCard
@@ -37,7 +44,7 @@ export default function TextureSelector() {
             textureId={id}
             name={wallMaterials[id].name}
             textureMap={wallTextureMap}
-            onTextureSelect={setWallTexture}
+            onTextureSelect={choose}
             selected={selectedTexture === id}
             disabled={previewMode !== '3d' || !selectedCount}
           />

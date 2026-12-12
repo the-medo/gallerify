@@ -1,18 +1,21 @@
+import SurfaceMaterial from './SurfaceMaterial.tsx';
 import { useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { useLoader, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useLoader, useThree } from '@react-three/fiber';
 import { floorMaterials, FLOOR_TEXTURE_SIZE } from '../../../utils/textures.ts';
 
 export default function Base3d({
   width,
   height,
   floorTextureId,
+  onClick,
   x = 0,
   z = 0,
 }: {
   width: number;
   height: number;
   floorTextureId: string;
+  onClick?: (event: ThreeEvent<MouseEvent>) => void;
   x?: number;
   z?: number;
 }) {
@@ -44,9 +47,15 @@ export default function Base3d({
   }, [width, height, x, z]);
 
   return (
-    <mesh position={[x, 0, z]} receiveShadow ref={meshRef} rotation={[Math.PI * 1.5, 0, 0]}>
+    <mesh
+      onClick={onClick}
+      position={[x, 0, z]}
+      receiveShadow
+      ref={meshRef}
+      rotation={[Math.PI * 1.5, 0, 0]}
+    >
       <planeGeometry args={[width, height]} />
-      <meshStandardMaterial
+      <SurfaceMaterial
         side={THREE.DoubleSide}
         roughness={material.roughness}
         metalness={0}

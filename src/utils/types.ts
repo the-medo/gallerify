@@ -11,7 +11,10 @@ export type TLine = {
 };
 
 export type Finish = { textureId: string } | { color: string };
+export type WallWindow = { start: number; end: number; sill: number; top: number };
 export type TWall = {
+  glass?: boolean;
+  windows?: WallWindow[];
   height?: number;
   thickness?: number;
   openings?: { start: number; end: number }[];

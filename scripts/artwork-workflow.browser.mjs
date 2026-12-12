@@ -95,6 +95,114 @@ async function run() {
   console.log(
     'Uploaded ten portrait/landscape images; a lost upload response retries without duplicates.',
   );
+  if (process.argv.includes('--drag')) {
+    const { verifyDrag } = await import('./drag.browser.mjs');
+    try {
+      await verifyDrag({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/drag-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--ux')) {
+    const { verifyUX } = await import('./ux.browser.mjs');
+    try {
+      await verifyUX({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/ux-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--creative')) {
+    const { verifyCreative } = await import('./creative.browser.mjs');
+    try {
+      await verifyCreative({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/creative-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--interiors')) {
+    const { verifyInteriors } = await import('./interiors.browser.mjs');
+    try {
+      await verifyInteriors({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/interiors-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--design')) {
+    const { verifyDesign } = await import('./design.browser.mjs');
+    try {
+      await verifyDesign({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/design-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--lamps')) {
+    const { verifyLamps } = await import('./lamps.browser.mjs');
+    try {
+      await verifyLamps({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/lamps-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--architecture')) {
+    const { verifyArchitecture } = await import('./architecture.browser.mjs');
+    try {
+      await verifyArchitecture({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/architecture-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--advanced')) {
+    const { verifyAdvanced } = await import('./advanced.browser.mjs');
+    try {
+      await verifyAdvanced({ page, browser });
+      assert.deepEqual(failures, []);
+    } catch (e) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/advanced-failure.png' });
+      throw e;
+    }
+    return;
+  }
+  if (process.argv.includes('--experience')) {
+    const { verifyExperience } = await import('./experience.browser.mjs');
+    try {
+      await verifyExperience({ page, browser, origin });
+      assert.deepEqual(failures, []);
+    } catch (error) {
+      console.error(failures);
+      await page.screenshot({ path: 'logs/experience-failure.png' });
+      throw error;
+    }
+    return;
+  }
   if (process.argv.includes('--floors')) {
     const { verifyFloors } = await import('./floors.browser.mjs');
     await verifyFloors({ page, browser, origin });
