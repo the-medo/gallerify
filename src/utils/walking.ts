@@ -1,3 +1,4 @@
+import { addCurves, type Architecture } from './architecture.ts';
 import type { WallMap } from './types.ts';
 import { solidIntervals, WALL_THICKNESS } from './wallGeometry.ts';
 
@@ -10,7 +11,13 @@ export type WalkBounds = { minX: number; maxX: number; minZ: number; maxZ: numbe
 export type WalkSpace = { width: number; height: number; obstacles: WalkBounds[] };
 
 // Use the rendered wall extents, including junctions and end caps.
-export function createWalkSpace(walls: WallMap, width: number, height: number): WalkSpace {
+export function createWalkSpace(
+  walls: WallMap,
+  width: number,
+  height: number,
+  architecture?: Architecture,
+  floor = 0,
+): WalkSpace {
   const obstacles = Object.values(walls).flatMap((wall) => {
     const { start, end } = wall.line;
     const length = Math.hypot(end.x - start.x, end.y - start.y);
@@ -27,7 +34,7 @@ export function createWalkSpace(walls: WallMap, width: number, height: number): 
       return { minX: x - halfX, maxX: x + halfX, minZ: z - halfZ, maxZ: z + halfZ };
     });
   });
-  return { width, height, obstacles };
+  return addCurves({ width, height, obstacles }, architecture, floor);
 }
 
 export function canWalkAt({ x, z }: WalkPosition, space: WalkSpace) {

@@ -1,3 +1,4 @@
+import { modelMigration } from './models.ts';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -64,10 +65,11 @@ export async function migrateAuth(config: AuthConfig, apply = true) {
       database.exec(galleryMigration);
       database.exec(artworkMigration);
       database.exec(publicationMigration);
+      database.exec(modelMigration);
     } else {
       const authPlan = await migration.compileMigrations();
       const galleriesExist = database
-        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'gallery'")
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'galleryVersion'")
         .get();
       const artworksExist = database
         .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'artwork'")
@@ -80,6 +82,11 @@ export async function migrateAuth(config: AuthConfig, apply = true) {
         galleriesExist ? '' : galleryMigration,
         artworksExist ? '' : artworkMigration,
         publicationsExist ? '' : publicationMigration,
+        database
+          .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='galleryModel'")
+          .get()
+          ? ''
+          : modelMigration,
       ]
         .filter(Boolean)
         .join('\n');

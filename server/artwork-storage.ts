@@ -74,7 +74,7 @@ export function createArtworkStorage(config: ArtworkStorageConfig): ArtworkStora
   // All keys are generated internally, never derived from upload filenames.
   const checkedKey = (key: string) => {
     if (
-      !/^[a-zA-Z0-9_-]+\/[a-f0-9-]+\/[a-f0-9-]+\/(original|thumbnail|scene|inspection)$/.test(key)
+      !/^[a-zA-Z0-9_-]+\/[a-f0-9-]+\/[a-f0-9-]+\/(original|thumbnail|scene|inspection|model)$/.test(key)
     )
       throw new Error('Invalid artwork storage key.');
     return key;

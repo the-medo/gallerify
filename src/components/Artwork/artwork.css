@@ -248,3 +248,19 @@
     font-size: 20px;
   }
 }
+.inspect-visit {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.inspect-visit input {
+  max-width: 100%;
+}
+.inspect-visit button {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 8px 12px;
+  border-radius: 4px;
+}

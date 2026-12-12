@@ -143,7 +143,7 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
   const [draft, setDraft] = useState(placement);
   const surface = hangingSurface(state.walls[placement.wallId], state.walls);
   const top = state.walls[placement.wallId].height ?? HANGING_TOP;
-  const overlap = state.placements.some(
+  const overlap = state.placements.filter(
     (p) => placement.id !== p.id && placementsOverlap(placement, p, state.walls),
   );
   const ratio = artwork
@@ -158,7 +158,28 @@ function PlacementEditor({ placement }: { placement: ArtworkPlacement }) {
       }}
     >
       <h3>On this wall</h3>
-      {overlap && <p role="status">This piece overlaps another artwork on this face.</p>}
+      {!!overlap.length && (
+        <>
+          <p role="status">This piece overlaps another artwork on this face.</p>
+          <label>
+            Pick underneath
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) state.selectPlacement(e.target.value);
+              }}
+            >
+              <option value="">Select an overlapping work…</option>
+              {overlap.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {state.placements.indexOf(p) + 1}.{' '}
+                  {state.artworks[p.artworkId]?.title ?? 'Artwork'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
       <div className="art-fields">
         <label>
           Width (m)
@@ -367,7 +388,9 @@ export default function ArtworkPanel() {
     if (!signal.aborted) setBusy(false);
   }
   const selectedPlacement = state.placements.find((item) => item.id === state.selectedPlacementId);
-  const selectedArtworkId = state.activeArtworkId ?? selectedPlacement?.artworkId ?? detailsId;
+  const display = state.experience?.objects.find((o) => o.id === state.selectedPlacementId);
+  const selectedArtworkId =
+    state.activeArtworkId ?? selectedPlacement?.artworkId ?? display?.artworkId ?? detailsId;
   const selectedArtwork = selectedArtworkId ? state.artworks[selectedArtworkId] : undefined;
   return (
     <section className="art-panel" aria-label="Artwork library">
@@ -441,6 +464,8 @@ export default function ArtworkPanel() {
       <div className="art-library-grid">
         {Object.values(state.artworks).map((artwork) => {
           const count = state.placements.filter((item) => item.artworkId === artwork.id).length;
+          const mounted =
+            state.experience?.objects.filter((o) => o.artworkId === artwork.id).length ?? 0;
           return (
             <div className="art-library-card" key={artwork.id}>
               <button
@@ -465,7 +490,13 @@ export default function ArtworkPanel() {
                   draggable={false}
                 />
                 <strong>{artwork.title}</strong>
-                <small>{count ? `${count} on walls` : 'Unplaced'}</small>
+                <small>
+                  {mounted
+                    ? count + mounted + ' on display'
+                    : count
+                    ? `${count} on walls`
+                    : 'Unplaced'}
+                </small>
               </button>
               <button
                 type="button"
@@ -498,6 +529,7 @@ export default function ArtworkPanel() {
       {selectedPlacement && (
         <PlacementEditor key={JSON.stringify(selectedPlacement)} placement={selectedPlacement} />
       )}
+      {display?.artworkId && <p className="art-hint">Edit this display in Studio tools → Decor.</p>}
       {selectedArtwork && (
         <>
           <ArtworkDetailsForm key={selectedArtwork.id} artwork={selectedArtwork} />
@@ -505,7 +537,9 @@ export default function ArtworkPanel() {
             type="button"
             className="art-delete"
             disabled={
-              deleting || state.placements.some((item) => item.artworkId === selectedArtwork.id)
+              deleting ||
+              state.experience?.objects.some((o) => o.artworkId === selectedArtwork.id) ||
+              state.placements.some((item) => item.artworkId === selectedArtwork.id)
             }
             onClick={async () => {
               if (

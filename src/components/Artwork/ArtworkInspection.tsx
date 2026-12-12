@@ -4,13 +4,24 @@ import './artwork.css';
 
 export default function ArtworkInspection({
   artwork,
+  onVisit,
+  placementId,
+  artist,
   slug,
   onClose,
 }: {
   slug?: string;
+  artist?: string;
+  onVisit?: () => void;
+  placementId?: string;
   artwork: DisplayArtwork;
   onClose: () => void;
 }) {
+  const [shared, setShared] = useState('');
+  const link =
+    slug && placementId
+      ? window.location.origin + '/g/' + slug + '?work=' + encodeURIComponent(placementId)
+      : '';
   const dialog = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
@@ -84,8 +95,45 @@ export default function ArtworkInspection({
         {Math.round(zoom * 100)}%
       </label>
       <div className="art-inspection-copy">
+        {(onVisit || link) && (
+          <div className="inspect-visit">
+            {onVisit ? (
+              <button type="button" onClick={onVisit}>
+                Take me there
+              </button>
+            ) : (
+              <span>3D view unavailable</span>
+            )}
+            {link && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(link);
+                    setShared('Artwork link copied.');
+                  } catch {
+                    setShared(link);
+                  }
+                }}
+              >
+                Copy artwork link
+              </button>
+            )}
+            {shared === link && link ? (
+              <input
+                readOnly
+                aria-label="Artwork link"
+                value={link}
+                onFocus={(e) => e.target.select()}
+              />
+            ) : (
+              <span role="status">{shared}</span>
+            )}
+          </div>
+        )}
         <p>
           {[
+            artist ?? null,
             artwork.medium,
             artwork.year,
             artwork.physicalWidth && artwork.physicalHeight

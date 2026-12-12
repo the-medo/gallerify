@@ -1,18 +1,8 @@
-import { useEffect, useState, useMemo } from 'react';
-import {
-  BoxGeometry,
-  PlaneGeometry,
-  MeshStandardMaterial,
-  Object3D,
-  SRGBColorSpace,
-  Texture,
-  TextureLoader,
-} from 'three';
-import {
-  artworkMediaUrl,
-  type DisplayArtwork,
-  type ArtworkPlacement,
-} from '../../../lib/artwork.ts';
+import { useWorkTexture } from './useWorkTexture.ts';
+import SurfaceMaterial from './SurfaceMaterial.tsx';
+import { useMemo, useRef, useLayoutEffect } from 'react';
+import { type Group, BoxGeometry, PlaneGeometry, MeshStandardMaterial, Object3D } from 'three';
+import { type DisplayArtwork, type ArtworkPlacement } from '../../../lib/artwork.ts';
 import type { TWall } from '../../../utils/types.ts';
 import { frameColors } from '../../../lib/studio.ts';
 import { outerSize, placementTransform } from '../../../utils/artworkGeometry.ts';
@@ -34,10 +24,12 @@ export default function ArtworkMesh({
   artwork,
   slug,
   placement,
+  lift = 0,
   wall,
   width,
   height,
   selected,
+  editing,
   onSelect,
 }: {
   onLoad?: (id: string, ready: boolean, failed?: boolean) => void;
@@ -45,51 +37,28 @@ export default function ArtworkMesh({
   slug?: string;
   artwork?: DisplayArtwork;
   placement: ArtworkPlacement;
+  lift?: number;
   wall: TWall;
   width: number;
   height: number;
   selected?: boolean;
+  editing?: boolean;
   onSelect?: () => void;
 }) {
-  const [texture, setTexture] = useState<Texture | null>(null);
-  const url = artwork ? artworkMediaUrl(artwork, 'scene', slug) : '';
-  useEffect(() => {
-    setTexture(null);
-    onLoad?.(placement.id, false);
-    if (!url) return;
-    let cancelled = false;
-    let loaded: Texture | undefined;
-    new TextureLoader().load(
-      url,
-      (value) => {
-        if (cancelled) {
-          value.dispose();
-          return;
-        }
-        loaded = value;
-        value.colorSpace = SRGBColorSpace;
-        setTexture(value);
-        onLoad?.(placement.id, true);
-      },
-      undefined,
-      () => {
-        if (!cancelled) {
-          setTexture(null);
-          onLoad?.(placement.id, false, true);
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-      loaded?.dispose();
-    };
-  }, [url, onLoad, placement.id]);
-  const transform = placementTransform(placement, wall, width, height);
+  const texture = useWorkTexture(artwork, slug, placement.id, onLoad);
+  const transform = placementTransform(placement, wall, width, height, lift);
+  const root = useRef<Group>(null);
+  // A corner drag scales only this group until the final geometry arrives.
+  useLayoutEffect(() => {
+    root.current?.scale.set(1, 1, 1);
+  }, [placement]);
   const aim = useMemo(() => new Object3D(), []);
   const frame = placement.frame;
   const outer = outerSize(placement);
   return (
     <group
+      ref={root}
+      userData={{ placement: placement.id }}
       position={transform.position}
       rotation={transform.rotation}
       onClick={
@@ -106,11 +75,16 @@ export default function ArtworkMesh({
           <primitive object={aim} />
           <spotLight
             target={aim}
-            position={[0, 0.8, 0.7]}
+            position={[
+              0,
+              Math.min(1.05, Math.max(0.3, (wall.height ?? 2.25) - placement.elevation - 0.15)),
+              0.98,
+            ]}
             intensity={placement.spotlight.intensity}
             angle={placement.spotlight.beam}
             distance={4}
-            penumbra={0.5}
+            penumbra={0.68}
+            color="#ffecd2"
           />
         </>
       )}
@@ -123,6 +97,28 @@ export default function ArtworkMesh({
           scale={[outer.width, outer.height, Math.max(0.001, frame.depth)]}
         />
       )}
+      {frame?.style === 'gold' &&
+        frame.thickness > 0 &&
+        [0.18, 0.74].map((k) => {
+          const w = outer.width - frame.thickness * k * 2,
+            h = outer.height - frame.thickness * k * 2;
+          return (
+            <group key={k}>
+              {[-1, 1].map((n) => (
+                <group key={n}>
+                  <mesh position={[(n * w) / 2, 0, -0.002]}>
+                    <boxGeometry args={[frame.thickness * 0.16, h, 0.012]} />
+                    <SurfaceMaterial color="#ffdc84" metalness={0.3} />
+                  </mesh>
+                  <mesh position={[0, (n * h) / 2, -0.002]}>
+                    <boxGeometry args={[w, frame.thickness * 0.16, 0.012]} />
+                    <SurfaceMaterial color="#ffdc84" metalness={0.3} />
+                  </mesh>
+                </group>
+              ))}
+            </group>
+          );
+        })}
       {!!frame?.mount && (
         <mesh
           dispose={null}
@@ -132,9 +128,9 @@ export default function ArtworkMesh({
           scale={[placement.width + 2 * frame.mount, placement.height + 2 * frame.mount, 1]}
         />
       )}
-      <mesh>
+      <mesh receiveShadow>
         <planeGeometry args={[placement.width, placement.height]} />
-        <meshStandardMaterial
+        <SurfaceMaterial
           key={texture?.uuid ?? 'missing'}
           map={texture}
           color={texture ? '#ffffff' : '#a29d94'}
@@ -142,6 +138,26 @@ export default function ArtworkMesh({
           transparent={Boolean(texture)}
         />
       </mesh>
+      {editing &&
+        selected &&
+        [-1, 1].flatMap((x) =>
+          [-1, 1].map((y) => (
+            <mesh
+              userData={{ resize: true }}
+              key={x + ',' + y}
+              position={[(x * outer.width) / 2, (y * outer.height) / 2, 0.016]}
+            >
+              <sphereGeometry
+                args={[
+                  Math.max(0.035, Math.min(0.075, Math.min(outer.width, outer.height) * 0.065)),
+                  16,
+                  12,
+                ]}
+              />
+              <meshBasicMaterial color="#3369e8" toneMapped={false} />
+            </mesh>
+          )),
+        )}
       {selected && (
         <mesh position={[0, 0, -0.006 - (frame?.depth ?? 0)]}>
           <planeGeometry args={[outer.width + 0.025, outer.height + 0.025]} />

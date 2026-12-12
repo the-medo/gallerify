@@ -1,0 +1,334 @@
+.object-head,
+.object-title,
+.object-actions,
+.object-palette,
+.object-palette label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.object-head,
+.object-actions {
+  flex-wrap: wrap;
+}
+.object-head select {
+  margin-left: auto;
+  max-width: 100%;
+}
+.object-editor .object-head button,
+.object-head select,
+.object-editor .object-settings button {
+  font-size: 13px;
+}
+.model-shelf {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.lamp-shelf {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.studio-dialog .model-shelf button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.16;
+  padding: 7px 3px;
+  min-width: 0;
+}
+.model-shelf button:hover {
+  border-color: var(--accent);
+}
+.object-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(355px, 1fr);
+  background: #efe6d6;
+  padding: 14px;
+  gap: 18px;
+  border-radius: 6px;
+}
+.object-stage {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.model-preview {
+  position: relative;
+  overflow: hidden;
+  height: clamp(184px, 24vh, 252px);
+  border-radius: 5px;
+}
+.model-preview canvas {
+  cursor: grab;
+}
+.studio-dialog .model-preview button {
+  position: absolute;
+  bottom: 9px;
+  right: 9px;
+  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 9px;
+}
+.object-stage .exhibition-map {
+  width: 100%;
+  height: clamp(145px, 19vh, 226px);
+  background: var(--surface);
+  border-radius: 4px;
+  cursor: crosshair;
+  display: block;
+  margin-bottom: 6px;
+}
+.object-editor small {
+  font-size: 12px;
+  color: #62584f;
+}
+.plan-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio-dialog .plan-hint button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.studio-dialog .object-editor .object-title h3 {
+  margin: 0 auto 0 0;
+  font: 400 25px var(--display-font);
+}
+.object-title label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.object-settings {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  font-size: 13px;
+}
+.object-settings input {
+  accent-color: var(--accent);
+}
+.object-position {
+  margin: 2px 0 3px;
+  align-items: end;
+}
+.object-position label {
+  flex: 1;
+  min-width: 66px;
+}
+.studio-dialog .object-position input {
+  width: 100%;
+  min-width: 0;
+}
+.object-palette {
+  gap: 6px;
+}
+.object-palette label {
+  flex: 1;
+  justify-content: space-between;
+}
+.studio-dialog .object-palette button,
+.studio-dialog .object-palette input[type='color'] {
+  border: 1px solid #4b37272b;
+  width: 25px;
+  height: 25px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+.studio-dialog .object-palette input[type='color'] {
+  border-radius: 3px;
+  width: 32px;
+  height: 29px;
+  cursor: pointer;
+}
+.studio-dialog .object-palette button[aria-pressed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.object-slider {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 80px minmax(0, 1fr) 43px;
+  gap: 8px;
+}
+.studio-dialog .object-slider input[type='range'] {
+  padding: 0;
+  width: 100%;
+  min-height: 24px;
+  margin: 0;
+}
+.object-slider span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.object-actions {
+  padding-top: 10px;
+  border-top: 1px solid #473c2e2e;
+  gap: 6px;
+}
+.studio-dialog .object-actions button {
+  padding: 7px;
+}
+.studio-dialog .object-actions button:first-child {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (max-width: 850px) {
+  .lamp-shelf {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 735px) {
+  .object-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+    gap: 14px;
+  }
+  .object-head {
+    gap: 4px;
+  }
+  .object-head select {
+    margin-left: 0;
+    flex: auto;
+  }
+  .object-settings {
+    gap: 7px;
+  }
+  .object-palette {
+    gap: 5px;
+  }
+  .studio-dialog .object-editor .object-title h3 {
+    font-size: 21px;
+  }
+  .object-palette label {
+    gap: 3px;
+  }
+  .studio-dialog .model-shelf button {
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .model-shelf:not(.lamp-shelf) {
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+  }
+  .model-preview {
+    height: 175px;
+  }
+  .object-stage .exhibition-map {
+    height: 148px;
+  }
+}
+@media (max-width: 380px) {
+  .studio-dialog .object-palette button {
+    width: 21px;
+    height: 21px;
+  }
+  .object-palette {
+    gap: 4px;
+  }
+}
+.model-library,
+.display-choice span,
+.model-empty {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.model-library label,
+.display-choice {
+  min-width: 0;
+}
+.model-library select,
+.display-choice select {
+  width: 100%;
+  margin-top: 3px;
+}
+.display-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.display-choice span {
+  flex: 1;
+}
+.display-choice img {
+  width: 53px;
+  height: 53px;
+  object-fit: contain;
+  background: #f9f4e9;
+}
+.model-empty {
+  background: #e2d5bf;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 24px;
+}
+.model-empty span {
+  font: 400 27px var(--display-font);
+}
+.lamp-shadow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.model-shelf:not(.lamp-shelf):has(button:nth-child(6)) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 850px) {
+  .model-shelf:not(.lamp-shelf):has(button:nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.thumb-camera {
+  position: fixed;
+  left: -500px;
+  top: 0;
+  width: 186px;
+  height: 135px;
+  pointer-events: none;
+}
+.model-shelf img,
+.studio-dialog .model-shelf svg {
+  width: 100%;
+  height: 62px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.studio-dialog .model-shelf button[draggable='true'] {
+  cursor: grab;
+  overflow-wrap: anywhere;
+  transition: background 0.16s;
+}
+.studio-dialog .model-shelf button[draggable='true']:active {
+  cursor: grabbing;
+}
+.object-stage .model-drop {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+  background: #ffe5bd;
+}
+.model-library .model-shelf {
+  grid-template-columns: repeat(auto-fill, minmax(95px, 1fr));
+  max-height: 205px;
+  overflow: auto;
+}
+.studio-dialog .object-head input[type='search'] {
+  max-width: 100%;
+  width: 145px;
+  font-size: 13px;
+}
+.object-stage > :nth-child(2) {
+  order: -1;
+}
+@media (min-width: 1000px) {
+  .object-stage .exhibition-map {
+    height: clamp(195px, 24vh, 285px);
+  }
+}

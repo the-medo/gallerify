@@ -10,7 +10,7 @@ import type { TWall } from '../utils/types.ts';
 import type { ArtworkPlacement } from './artwork.ts';
 
 export type GallerySetup = StudioSettings & {
-  schemaVersion: 4;
+  schemaVersion: 12;
   roomFinishes?: RoomFinish[];
   upperFloors?: UpperFloor[];
   placements: ArtworkPlacement[];
@@ -32,10 +32,18 @@ export function migrateGallerySetup(
     setup.schemaVersion !== undefined &&
     setup.schemaVersion !== 2 &&
     setup.schemaVersion !== 3 &&
-    setup.schemaVersion !== 4
+    setup.schemaVersion !== 4 &&
+    setup.schemaVersion !== 5 &&
+    setup.schemaVersion !== 6 &&
+    setup.schemaVersion !== 7 &&
+    setup.schemaVersion !== 8 &&
+    setup.schemaVersion !== 9 &&
+    setup.schemaVersion !== 10 &&
+    setup.schemaVersion !== 11 &&
+    setup.schemaVersion !== 12
   )
     throw new Error('This gallery uses an unsupported document version.');
-  return { ...setup, schemaVersion: 4, placements: setup.placements ?? [] };
+  return { ...setup, schemaVersion: 12, placements: setup.placements ?? [] };
 }
 
 export type GallerySummary = { id: string; name: string; updatedAt: number };
@@ -45,7 +53,7 @@ export function defaultGallerySetup(): GallerySetup {
   const preset = galleryPresets.find((item) => item.id === DEFAULT_PRESET_ID)!;
   const { width, height, stepSize } = preset;
   return {
-    schemaVersion: 4,
+    schemaVersion: 12,
     placements: [],
     dimensions: { width, height, stepSize },
     generatorSettings: { width, height, stepSize },

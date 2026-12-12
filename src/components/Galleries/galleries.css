@@ -255,3 +255,15 @@
     overflow: visible;
   }
 }
+
+@media (max-width: 700px) {
+  .workshop .preview-panel[data-arranging='true'] {
+    flex-basis: max(66dvh, 500px);
+  }
+  .preview-panel[data-arranging='true'] :is(.stage-label, .stage-caption) {
+    display: none;
+  }
+  .arrange-bar small {
+    min-height: 2.75em;
+  }
+}

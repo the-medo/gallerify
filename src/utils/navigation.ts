@@ -1,3 +1,4 @@
+import { furnitureBounds, footprint, rotationOf } from './furnishing.ts';
 import {
   bounds,
   floorsOf,
@@ -51,12 +52,13 @@ export function clearLine(
     return true;
   });
 }
-function floorNavigation(scene: ExhibitionScene, wells: Stair[] = []) {
+function floorNavigation(scene: ExhibitionScene, floor: number, wells: Stair[] = []) {
   const { width, height, stepSize } = scene.dimensions;
   const walls = Object.fromEntries(scene.walls.map((w) => [w.id, w]));
-  const space = createWalkSpace(walls, width, height);
+  const space = createWalkSpace(walls, width, height, scene.architecture, floor);
   for (const stair of wells) space.obstacles.push(bounds(stairRect(stair), width, height));
   const entrance = scene.entrance ?? getWalkEntrance(space, stepSize);
+  space.obstacles.push(...furnitureBounds(scene, floor));
   const step = 0.25,
     cols = Math.floor(width / step),
     rows = Math.floor(height / step);
@@ -151,7 +153,7 @@ function floorNavigation(scene: ExhibitionScene, wells: Stair[] = []) {
     }
     return reduced;
   }
-  function viewFor(p: ArtworkPlacement, custom?: Viewpoint): Viewpoint | null {
+  function viewFor(p: ArtworkPlacement, custom?: Viewpoint, strict = false): Viewpoint | null {
     const wall = walls[p.wallId];
     if (!wall) return null;
     const t = wallBasis(wall),
@@ -177,7 +179,9 @@ function floorNavigation(scene: ExhibitionScene, wells: Stair[] = []) {
             y: EYE_HEIGHT,
           })),
         );
-    for (const pos of candidates) {
+    // During layout, require the centered viewing distance. Visitors in
+    // older galleries can still use the closer and off-axis fallbacks.
+    for (const pos of strict ? candidates.slice(0, 1) : candidates) {
       const dx = target.x - pos.x,
         dz = target.z - pos.z;
       if (
@@ -225,6 +229,7 @@ export function navigation(scene: ExhibitionScene) {
   const plans = floors.map((floor, i) =>
     floorNavigation(
       { ...scene, ...floor, entrance: i ? flights[i - 1].top : scene.entrance },
+      i,
       stairs.slice(Math.max(0, i - 1), i + 1),
     ),
   );
@@ -317,17 +322,78 @@ export function navigation(scene: ExhibitionScene) {
     if (route.length) route[route.length - 1].y = b.y ?? eyeAt(elevations[level]);
     return route;
   }
-  function viewFor(p: ArtworkPlacement, custom?: Viewpoint) {
+  function viewFor(p: ArtworkPlacement, custom?: Viewpoint, strict = false) {
     const i = wallFloor.get(p.wallId);
     if (i === undefined || !connected[i]) return null;
-    const view = plans[i].viewFor(p, custom && { ...custom, y: custom.y - elevations[i] });
+    const view = plans[i].viewFor(p, custom && { ...custom, y: custom.y - elevations[i] }, strict);
     return view && { ...view, y: view.y + elevations[i] };
+  }
+  function workView(id: string, custom?: Viewpoint, strict = false) {
+    const wall = scene.placements.find((p) => p.id === id);
+    if (wall) return viewFor(wall, custom, strict);
+    const item = scene.experience?.objects.find((o) => !o.hidden && o.id === id && o.artworkId);
+    if (!item || !connected[item.floor]) return null;
+    const plan = plans[item.floor],
+      { width, height } = scene.dimensions;
+    const target = { x: item.x - width / 2, z: item.z - height / 2 };
+    const box = bounds(footprint(item), width, height);
+    const sight = {
+      ...plan.space,
+      obstacles: plan.space.obstacles.filter(
+        (b) =>
+          b.minX !== box.minX || b.minZ !== box.minZ || b.maxX !== box.maxX || b.maxZ !== box.maxZ,
+      ),
+    };
+    const h =
+      (item.lift ?? 0) +
+      (item.kind === 'pedestal'
+        ? 1.26
+        : item.kind === 'vitrine'
+        ? 1.1
+        : item.kind === 'panel'
+        ? 1.22
+        : 1) *
+        (item.scale ?? 1);
+    if (custom) {
+      const y = custom.y - elevations[item.floor];
+      const dx = custom.x - target.x,
+        dz = custom.z - target.z;
+      const yaw = Math.atan2(dx, dz);
+      const pitch = Math.atan2(h - y, Math.hypot(dx, dz));
+      if (
+        y < 0.5 ||
+        y > 2.2 ||
+        Math.cos(yaw - rotationOf(item)) <= 0 ||
+        Math.cos(yaw - custom.yaw) < 0.8 ||
+        Math.abs(pitch - custom.pitch) > 0.5 ||
+        !plan.reachable(custom) ||
+        !clearLine(custom, target, sight, 0)
+      )
+        return null;
+      return custom;
+    }
+    for (const offset of strict ? [0] : [0, 0.45, -0.45, 0.9, -0.9]) {
+      const angle = rotationOf(item) + offset;
+      const distance = Math.max(1.5, (item.scale ?? 1) * 1.8);
+      for (const d of strict ? [distance] : [distance, 1.2, 0.8]) {
+        const x = target.x + d * Math.sin(angle),
+          z = target.z + d * Math.cos(angle);
+        if (plan.reachable({ x, z }) && clearLine({ x, z }, target, sight, 0))
+          return {
+            x,
+            z,
+            y: eyeAt(elevations[item.floor]),
+            yaw: angle,
+            pitch: Math.atan2(h - EYE_HEIGHT, d),
+          };
+      }
+    }
+    return null;
   }
   function stopView(stop: TourStop) {
     const p = scene.placements.find((p) => p.id === stop.placementId);
-    return p && (!stop.anchor || stop.anchor === anchorKey(scene, p))
-      ? viewFor(p, stop.view)
-      : null;
+    if (stop.anchor && (!p || stop.anchor !== anchorKey(scene, p))) return null;
+    return workView(stop.placementId, stop.view);
   }
   return {
     ...plans[0],
@@ -339,6 +405,8 @@ export function navigation(scene: ExhibitionScene) {
     move,
     path,
     viewFor,
+    workView,
+    fullView: (p: ArtworkPlacement) => viewFor(p, undefined, true),
     stopView,
   };
 }

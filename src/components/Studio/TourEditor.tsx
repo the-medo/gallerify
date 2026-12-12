@@ -1,33 +1,41 @@
+import NumberField from './NumberField.tsx';
 import { useMemo, useState } from 'react';
 import { useStore, gallerySetupFrom } from '../../store/store.ts';
 import { anchorKey, navigation } from '../../utils/navigation.ts';
-import type { ArtworkPlacement } from '../../lib/artwork.ts';
-export default function TourEditor() {
+import { worksInScene } from '../../lib/publication.ts';
+export default function TourEditor({ initialStop }: { initialStop?: number }) {
   const s = useStore(),
     scene = useMemo(() => gallerySetupFrom(s), [s]),
     nav = useMemo(() => navigation(scene), [scene]),
     tour = s.tour ?? [];
-  const [id, setId] = useState('');
-  const placement = s.placements.find((p) => p.id === id) ?? s.placements[0];
-  const make = (p: ArtworkPlacement) => ({
-    placementId: p.id,
-    anchor: anchorKey(scene, p),
-    seconds: 4,
-    caption: '',
-  });
+  const works = worksInScene(scene);
+  const [id, setId] = useState(
+    initialStop === undefined ? '' : tour[initialStop]?.placementId ?? '',
+  );
+  const placement = works.find((p) => p.id === id) ?? works[0];
+  const make = (p: (typeof works)[number]) => {
+    const wall = scene.placements.find((w) => w.id === p.id);
+    return {
+      placementId: p.id,
+      anchor: wall ? anchorKey(scene, wall) : undefined,
+      seconds: 4,
+      caption: '',
+    };
+  };
   return (
     <section className="studio-section">
       <div className="studio-controls">
         <button
-          disabled={!s.placements.length}
-          onClick={() => s.edit('Generate tour', { tour: s.placements.map(make) })}
+          disabled={!works.length}
+          onClick={() => s.edit('Generate tour', { tour: works.slice(0, 200).map(make) })}
         >
           Generate tour from arrangement
         </button>
+        {works.length > 200 && <small>Automatic tours include the first 200 works.</small>}
         <label>
           Artwork stop
           <select value={placement?.id ?? ''} onChange={(e) => setId(e.target.value)}>
-            {s.placements.map((p, i) => (
+            {works.map((p, i) => (
               <option key={p.id} value={p.id}>
                 {i + 1}. {s.artworks[p.artworkId]?.title}
               </option>
@@ -43,7 +51,7 @@ export default function TourEditor() {
       </div>
       <ol className="tour-stops">
         {tour.map((stop, i) => {
-          const p = s.placements.find((p) => p.id === stop.placementId);
+          const p = works.find((p) => p.id === stop.placementId);
           const update = (changes: Partial<typeof stop>) =>
             s.edit('Edit tour stop', {
               tour: tour.map((v, j) => (i === j ? { ...v, ...changes } : v)),
@@ -54,7 +62,12 @@ export default function TourEditor() {
             s.edit('Reorder tour', { tour: list });
           };
           return (
-            <li key={i + '-' + stop.placementId}>
+            <li
+              data-highlight={initialStop === i}
+              data-health-focus={initialStop === i}
+              tabIndex={-1}
+              key={i + '-' + stop.placementId}
+            >
               <strong>{p ? s.artworks[p.artworkId]?.title : 'Removed artwork'}</strong>
               {!nav.stopView(stop) && (
                 <p role="alert">
@@ -85,8 +98,7 @@ export default function TourEditor() {
                 </label>
                 <label>
                   Seconds
-                  <input
-                    type="number"
+                  <NumberField
                     required
                     step=".5"
                     min="1"

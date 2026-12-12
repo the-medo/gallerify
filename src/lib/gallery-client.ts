@@ -26,7 +26,18 @@ function json(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
+export type GalleryVersion = {
+  revision: number;
+  label: string | null;
+  savedAt: number;
+  setup: GallerySetup;
+};
 export const galleries = {
+  versions: (id: string) => request<GalleryVersion[]>('/' + id + '/versions'),
+  checkpoint: (id: string, revision: number, label: string) =>
+    request<{ revision: number }>('/' + id + '/versions', json('POST', { revision, label })),
+  version: (id: string, revision: number) =>
+    request<GallerySetup>('/' + id + '/versions/' + revision),
   publication: (id: string, signal?: AbortSignal) =>
     request<PublicationStatus>(`/${id}/publication`, { signal }),
   publish: (id: string, revision: number, generation: number, details: ExhibitionDetails) =>

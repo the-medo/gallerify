@@ -118,7 +118,11 @@ export function createArtworkHandler(database: DatabaseSync, storage: ArtworkSto
       );
     }
     if (!z.uuid().safeParse(id).success) return missing();
-    if (request.method === 'GET' && operation === 'media' && parts.length === 4) {
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      operation === 'media' &&
+      parts.length === 4
+    ) {
       const row = find(id, owner);
       if (
         !row ||
@@ -127,7 +131,17 @@ export function createArtworkHandler(database: DatabaseSync, storage: ArtworkSto
       )
         return missing();
       try {
-        const bytes = await storage.get(mediaKey(owner, id, version, variant));
+        const key = mediaKey(owner, id, version, variant);
+        if (request.method === 'HEAD') {
+          await storage.check(key);
+          response.writeHead(200, {
+            'Content-Type': 'image/webp',
+            'Cache-Control': 'private, no-store',
+          });
+          response.end();
+          return;
+        }
+        const bytes = await storage.get(key);
         response.writeHead(200, {
           'Content-Type': 'image/webp',
           'Content-Length': bytes.length,
@@ -299,9 +313,9 @@ export function createArtworkHandler(database: DatabaseSync, storage: ArtworkSto
       try {
         const inUse = database
           .prepare(
-            "SELECT gallery.id FROM gallery, json_each(gallery.setup, '$.placements') AS placement WHERE gallery.ownerId = ? AND json_extract(placement.value, '$.artworkId') = ? LIMIT 1",
+            "SELECT gallery.id FROM gallery, json_each(gallery.setup, '$.placements') AS placement WHERE gallery.ownerId = ? AND json_extract(placement.value, '$.artworkId') = ? UNION ALL SELECT gallery.id FROM gallery,json_each(gallery.setup,'$.experience.objects') o WHERE gallery.ownerId=? AND json_extract(o.value,'$.artworkId')=? UNION ALL SELECT id FROM gallery WHERE ownerId=? AND json_extract(setup,'$.experience.atmosphere.panorama')=? LIMIT 1",
           )
-          .get(owner, id);
+          .get(owner, id, owner, id, owner, id);
         if (inUse) {
           database.exec('ROLLBACK');
           return json(response, 409, {

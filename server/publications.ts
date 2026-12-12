@@ -1,3 +1,5 @@
+import { worksInScene, modelIds, mediaIds } from '../src/lib/publication.ts';
+import { checkModel, sendModel } from './models.ts';
 import { floorName } from '../src/utils/floors.ts';
 import { navigation } from '../src/utils/navigation.ts';
 import { randomUUID } from 'node:crypto';
@@ -76,12 +78,12 @@ function prepareSnapshot(
   const parsed = gallerySetupSchema.safeParse(
     migrateGallerySetup(JSON.parse(String(gallery.setup))),
   );
-  if (!parsed.success || !parsed.data.placements.length)
-    return { error: 'Save a valid gallery with at least one artwork on a wall.' } as const;
+  if (!parsed.success || (!worksInScene(parsed.data).length && !modelIds(parsed.data).length))
+    return { error: 'Save a valid gallery with at least one artwork or model.' } as const;
   const scene = exhibitionScene(parsed.data);
   const artworks = [];
   const find = database.prepare('SELECT * FROM artwork WHERE ownerId = ? AND id = ?');
-  for (const id of new Set(scene.placements.map((p) => p.artworkId))) {
+  for (const id of mediaIds(scene)) {
     const row = find.get(owner, id);
     if (!row)
       return {
@@ -95,7 +97,7 @@ function prepareSnapshot(
   const floor = nav.connected.indexOf(false);
   if (floor > 0)
     return { error: 'Open a path to the stairs leading to ' + floorName(floor) + '.' } as const;
-  const unreachable = scene.placements.find((p) => !nav.viewFor(p));
+  const unreachable = worksInScene(scene).find((p) => !nav.workView(p.id));
   if (unreachable)
     return {
       error:
@@ -171,6 +173,7 @@ export async function handlePublication(
   if (before.generation !== input.data.generation) return conflict();
   let cover: Buffer;
   try {
+    for (const id of modelIds(prepared.snapshot.scene)) await checkModel(storage, owner, id);
     for (const artwork of prepared.snapshot.artworks) {
       await Promise.all(
         ['thumbnail', 'scene', 'inspection'].map((variant) =>
@@ -181,7 +184,11 @@ export async function handlePublication(
     const first = prepared.snapshot.artworks[0];
     const media = prepared.cover
       ? Buffer.from(prepared.cover.jpeg, 'base64')
-      : await storage.get(mediaKey(owner, first.id, first.mediaVersion, 'scene'));
+      : first
+      ? await storage.get(mediaKey(owner, first.id, first.mediaVersion, 'scene'))
+      : Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><path fill="#f3ebdc" d="M0 0h1200v630H0z"/><path fill="#664534" d="M430 395V260a170 170 0 0 1 340 0v135h-70V260a100 100 0 0 0-200 0v135z"/><circle fill="#bd793b" cx="600" cy="320" r="67"/><path fill="#293d39" d="M380 420h440v80H380z"/></svg>',
+        );
     if (
       prepared.cover &&
       (await sharp(media, { limitInputPixels: 4000000 }).metadata()).format !== 'jpeg'
@@ -306,6 +313,8 @@ export async function handleExhibition(
   const missing = () => json(response, 404, { message: 'This exhibition is unavailable.' });
   if (!exhibit || !row || page) return missing();
   if (parts.length === 1) return json(response, 200, exhibit);
+  if (parts.length === 3 && resource === 'models' && modelIds(exhibit.scene).includes(id))
+    return sendModel(response, database, storage, String(row.ownerId), id);
   if (parts.length === 2 && resource === 'cover') {
     const cover = database
       .prepare('SELECT cover FROM exhibitionVersion WHERE galleryId = ? AND generation = ?')

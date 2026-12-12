@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Vector2 } from 'three';
 import { useStore } from '../../../store/store.ts';
-import { placementAtPoint } from '../../../utils/artworkGeometry.ts';
+import { placementAtPoint, solidFace } from '../../../utils/artworkGeometry.ts';
 
 export default function ArtworkDropTarget() {
   const { gl, scene, raycaster, camera } = useThree();
@@ -28,15 +28,18 @@ export default function ArtworkDropTarget() {
       );
       const hit = raycaster
         .intersectObjects(scene.children, true)
-        .find((item) => item.object.userData.wallId);
+        .find((item) => item.object.userData.wallId || item.object.userData.curve);
       const state = useStore.getState();
-      if (!hit?.face) {
-        state.setArtworkMessage('Drop the artwork on a wall face.');
+      if (!hit?.face || hit.object.userData.curve) {
+        state.setArtworkMessage('Drop the artwork on a straight, solid wall face.');
         return;
       }
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      if (Math.abs(normal.y) > 0.5) {
-        state.setArtworkMessage('Choose the side of a wall, rather than its top.');
+      if (
+        hit.object.userData.glazing ||
+        !solidFace(state.walls[hit.object.userData.wallId], normal)
+      ) {
+        state.setArtworkMessage('Choose a solid wall face.');
         return;
       }
       state.placeArtwork(

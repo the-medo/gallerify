@@ -1,0 +1,245 @@
+.studio-dialog:has(.interiors) {
+  width: min(1120px, 96vw);
+}
+.studio-dialog .finish-modes {
+  gap: 6px;
+  margin: 0 0 2px;
+}
+.finish-modes span {
+  background: #ae93783b;
+  font-size: 12px;
+  border-radius: 20px;
+  margin-left: 7px;
+  padding: 2px 6px;
+}
+.finish-modes button[aria-pressed='true'] span {
+  background: #ffffff33;
+}
+.finish-modes button:nth-child(4) {
+  margin-left: auto;
+}
+.interior-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.interior-scenes,
+.interior-form {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.interior-form {
+  background: #eee5d5;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 16px;
+  gap: 13px;
+  font-size: 14px;
+  align-content: start;
+}
+.interior-form h3 {
+  font: 400 23px var(--display-font);
+  margin: 0;
+}
+.interior-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+.interior-form small,
+.interior-plan p {
+  color: #655c4d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.interior-form select,
+.interior-form input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.inside-preview {
+  min-width: 0;
+}
+.inside-canvas {
+  position: relative;
+  background: #e6decb;
+  border-radius: 5px;
+  overflow: hidden;
+  height: clamp(236px, 36vh, 412px);
+  cursor: grab;
+}
+.inside-canvas span {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  color: #fffbf3;
+  background: #30281fcf;
+  font-size: 12px;
+  border-radius: 3px;
+  padding: 4px 9px;
+  pointer-events: none;
+}
+.inside-views {
+  margin-top: 7px;
+  gap: 5px;
+}
+.inside-views button:last-child {
+  margin-left: auto;
+}
+.studio-dialog .inside-views button {
+  font-size: 13px;
+  padding: 4px 10px;
+}
+.interior-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(112px, 32%);
+  gap: 16px;
+  align-items: center;
+  font-size: 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px 14px;
+}
+.interior-plan p {
+  margin-top: 5px;
+}
+.interior-plan .exhibition-map {
+  height: clamp(132px, 17vh, 202px);
+  width: 100%;
+  cursor: crosshair;
+}
+.scheme-cards,
+.finish-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.studio-dialog .scheme-cards button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px;
+}
+.scheme-cards span {
+  display: block;
+  flex: none;
+  width: 38px;
+  height: 29px;
+  border: 1px solid #554b3433;
+  border-radius: 2px;
+}
+.finish-colors {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.interior-form .finish-chip,
+.interior-form .finish-check,
+.interior-form .rail-height {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.studio-dialog .finish-chip input[type='color'] {
+  height: 32px;
+  width: 36px;
+  padding: 1px;
+  cursor: pointer;
+}
+.finish-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.studio-dialog .rail-height input[type='range'] {
+  padding: 0;
+  min-height: 22px;
+  flex: 1;
+}
+.rail-height output {
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.studio-dialog .frame-tone {
+  width: 30px;
+  min-height: 30px;
+  border-radius: 50%;
+  border: 1px solid #45332042;
+}
+.studio-dialog .frame-tone[aria-pressed='true'] {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.finish-actions {
+  padding-top: 10px;
+  border-top: 1px solid #d5c9b4;
+}
+.studio-dialog .finish-actions button:first-child {
+  background: var(--accent);
+  color: var(--on-accent);
+  padding-inline: 16px;
+}
+.interiors [role='alert'] {
+  color: #8f351e;
+}
+.interiors [role='status'] {
+  color: #34584b;
+}
+@media (max-width: 920px) {
+  .interior-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .studio-dialog .inside-views button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .finish-colors {
+    gap: 7px;
+  }
+  .scheme-cards span {
+    width: 24px;
+  }
+}
+@media (max-width: 745px) {
+  .interior-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inside-canvas {
+    height: 220px;
+  }
+  .interior-plan {
+    padding: 6px 10px;
+    gap: 7px;
+  }
+  .interior-plan .exhibition-map {
+    height: 128px;
+  }
+  .studio-dialog .finish-modes button {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .interior-form {
+    padding: 12px;
+  }
+  .inside-views {
+    gap: 4px;
+  }
+  .inside-views button:last-child {
+    margin-left: 0;
+  }
+  .interior-plan p {
+    font-size: 12px;
+  }
+  .interior-plan strong {
+    font-size: 12px;
+  }
+}

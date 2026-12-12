@@ -135,3 +135,15 @@
     object-fit: contain;
   }
 }
+.exhibition-story {
+  max-width: 64ch;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.exhibition-story summary {
+  font: 22px var(--display-font);
+  cursor: pointer;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}

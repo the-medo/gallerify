@@ -1,3 +1,5 @@
+import { usePreference } from '../Studio/preferences.ts';
+import { SunIcon, MoonIcon } from '@radix-ui/react-icons';
 import History from '../Studio/History.tsx';
 import Studio from '../Studio/Studio.tsx';
 import { useEffect, useState } from 'react';
@@ -20,6 +22,9 @@ import ArtworkPanel from '../Artwork/ArtworkPanel.tsx';
 function Editor({ gallery }: { gallery: SavedGallery }) {
   const { name, rename, dirty, saving, error, save, hasChanges, saveCopy, savedRevision } =
     useGallerySave(gallery);
+  const [dark, toggleTheme] = usePreference('dark', false);
+  const [request, inspect] = useState<{ id: string; message: string }>();
+  const [health, showHealth] = useState(0);
   const [panel, setPanel] = useState<'Layout' | 'Art' | 'Finishes' | 'Share'>('Art');
   const selectedPlacementId = useStore((state) => state.selectedPlacementId);
   useEffect(() => {
@@ -28,7 +33,7 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
   const activePresetId = useStore((state) => state.activePresetId);
   const loadPreset = useStore((state) => state.loadPreset);
   return (
-    <main className="app-shell workshop">
+    <main className="app-shell workshop" data-theme={dark ? 'dark' : 'light'}>
       <header className="workshop-header">
         <a
           href="/"
@@ -62,7 +67,23 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
             <Pencil1Icon />
           </label>
         </div>
-        <Studio galleryId={gallery.id} name={name} />
+        <Studio
+          inspect={inspect}
+          health={health}
+          galleryId={gallery.id}
+          name={name}
+          save={save}
+          revision={savedRevision}
+        />
+        <button
+          className="studio-open theme-button"
+          title="Toggle editor theme"
+          aria-label="Dark editor theme"
+          aria-pressed={dark}
+          onClick={() => toggleTheme(!dark)}
+        >
+          {dark ? <SunIcon /> : <MoonIcon />}
+        </button>
         <History shortcuts />
         <div className="workshop-save">
           <span role="status">
@@ -91,7 +112,13 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
         </div>
       )}
       <div className="workshop-body">
-        <Preview showMaterials={false} galleryName={name} />
+        <Preview
+          request={request}
+          dark={dark}
+          galleryId={gallery.id}
+          showMaterials={false}
+          galleryName={name}
+        />
         <aside className="workshop-inspector" aria-label="Gallery controls">
           <div className="inspector-switch" role="group" aria-label="Workshop controls">
             {(['Layout', 'Art', 'Finishes', 'Share'] as const).map((item) => (
@@ -107,6 +134,7 @@ function Editor({ gallery }: { gallery: SavedGallery }) {
           </div>
           <div hidden={panel !== 'Share'}>
             <PublishPanel
+              openHealth={() => showHealth((n) => n + 1)}
               visible={panel === 'Share'}
               id={gallery.id}
               name={name}

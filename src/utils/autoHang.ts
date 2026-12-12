@@ -13,6 +13,8 @@ import { navigation } from './navigation.ts';
 export type HangOptions = {
   style?: 'row' | 'salon';
   floor?: number;
+  frame?: ArtworkPlacement['frame'];
+  stagger?: boolean;
   ids: string[];
   wallIds: string[];
   gap: number;
@@ -80,7 +82,12 @@ export function planHanging(
   const heightsById = new Map(
     eligible.map((id) => {
       const current = placements.find((p) => p.artworkId === id);
-      return [id, current ? outerSize(current).height : artworkDisplaySize(artworks[id]).height];
+      const size = artworkDisplaySize(artworks[id]);
+      const f = options.frame;
+      return [
+        id,
+        current ? outerSize(current).height : size.height + (f ? 2 * (f.mount + f.thickness) : 0),
+      ];
     }),
   );
   for (const id of new Set(options.ids)) {
@@ -109,10 +116,17 @@ export function planHanging(
     // A library artwork can share a UUID with a placement. Keep proposals repeatable.
     for (let n = 1; occupied.some((p) => p.id === key); n++)
       key = id.slice(0, 24) + n.toString(16).padStart(12, '0');
-    const base = original ?? { id: key, artworkId: id, ...artworkDisplaySize(art) };
+    const base = original ?? {
+      id: key,
+      artworkId: id,
+      ...artworkDisplaySize(art),
+      frame: options.frame,
+    };
+    const elevation =
+      options.elevation + (options.stagger ? [0, 0.14, -0.12][placed.length % 3] : 0);
     let fit: ArtworkPlacement | undefined;
     for (const { wall, span, side } of faces) {
-      const candidate = { ...base, wallId: wall.id, side, u: 0, elevation: options.elevation };
+      const candidate = { ...base, wallId: wall.id, side, u: 0, elevation };
       const size = outerSize(candidate),
         min = side === 1 ? span.min : -span.max,
         max = side === 1 ? span.max : -span.min;
@@ -215,7 +229,7 @@ export function planHanging(
             x = hit.end + size.width / 2;
             continue;
           }
-          if (valid(x, options.elevation)) {
+          if (valid(x, elevation)) {
             placedOnFace = true;
             break;
           }

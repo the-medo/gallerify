@@ -1,0 +1,56 @@
+.health h3 {
+  margin: 0 auto 0 0;
+  font: 400 24px var(--display-font);
+}
+.health p,
+.health-issue small {
+  color: var(--ink);
+  opacity: 0.8;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.health ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.studio-dialog .health-issue {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  width: 100%;
+  text-align: left;
+  border-left: 3px solid #bf6644;
+  overflow-wrap: anywhere;
+}
+.studio-dialog .health-issue[data-review='true'] {
+  border-left-color: #59899c;
+}
+.studio-dialog .health-issue:is(:hover, :focus-visible),
+.tour-stops li[data-highlight='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.health-issue small {
+  display: block;
+  margin-top: 3px;
+}
+.health-issue span:first-child,
+.health-issue span:last-child {
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (max-width: 620px) {
+  .studio-dialog .health-issue {
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+  .health-issue span:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}

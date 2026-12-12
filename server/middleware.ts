@@ -1,3 +1,4 @@
+import { handleModels } from './models.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { handleExhibition, handlePublication, ownerPublicationPath } from './publications.ts';
@@ -24,12 +25,14 @@ export function createAuthMiddleware(
     async handle(request: IncomingMessage, response: ServerResponse, next: () => void) {
       const pathname = request.url?.split('?')[0];
       const galleries = pathname === '/api/galleries' || pathname?.startsWith('/api/galleries/');
+      const models = pathname === '/api/models' || pathname?.startsWith('/api/models/');
       const artworks = pathname === '/api/artworks' || pathname?.startsWith('/api/artworks/');
       const exhibition = pathname?.startsWith('/g/') || pathname?.startsWith('/api/exhibitions/');
       if (
         !exhibition &&
         !galleries &&
         !artworks &&
+        !models &&
         pathname !== '/api/auth' &&
         !pathname?.startsWith('/api/auth/')
       )
@@ -56,11 +59,23 @@ export function createAuthMiddleware(
           );
           return;
         }
-        if ((galleries || artworks) && pathname) {
+        if ((galleries || artworks || models) && pathname) {
           const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
           if (!session) {
             response.writeHead(401, { 'Content-Type': 'application/json' });
             response.end(JSON.stringify({ message: 'Sign in to access your galleries.' }));
+            return;
+          }
+          if (models) {
+            await handleModels(
+              request,
+              response,
+              database,
+              artworkStorage,
+              session.user.id,
+              pathname,
+              config.baseURL,
+            );
             return;
           }
           const publication = ownerPublicationPath.exec(pathname);

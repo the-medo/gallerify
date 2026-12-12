@@ -14,7 +14,7 @@ export default function History({ shortcuts = false }: { shortcuts?: boolean }) 
         return;
       if (
         !['z', 'y'].includes(e.key.toLowerCase()) ||
-        document.querySelector('.gallery-walk[open]')
+        document.querySelector('dialog[open]:not(.studio-dialog), .command-dialog[open]')
       )
         return;
       e.preventDefault();
