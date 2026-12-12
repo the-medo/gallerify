@@ -1,4 +1,4 @@
-import { Raycaster, Vector2, type Object3D } from 'three';
+import { Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import { overhead, type Furnishing } from '../../lib/experience.ts';
 import { ceilingHeight, floorsOf } from '../../utils/floors.ts';
 import { modelHeight, rotationOf } from '../../utils/furnishing.ts';
@@ -43,7 +43,14 @@ function RoomCamera({
   const orthographic = camera.type === 'OrthographicCamera';
   const view = focus?.view ?? 'Perspective';
   const last = useRef(0);
-  const previousFocus = useRef<Focus>();
+  const previousView = useRef<{
+    focus?: Focus;
+    width: number;
+    height: number;
+    camera: typeof camera;
+    eye: Vector3;
+    zoom: number;
+  }>();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const size = useThree((state) => state.size);
@@ -133,16 +140,36 @@ function RoomCamera({
   useEffect(() => {
     if (orthographic !== (view !== 'Perspective') || !controls.current) return;
     const c = controls.current;
+    const previous = previousView.current;
+    // Keep a manually positioned camera when toolbars, fonts or sidebars resize
+    // the canvas. Only re-fit an untouched view, never a live drag.
+    if (
+      previous &&
+      previous.focus === focus &&
+      previous.camera === camera &&
+      previous.width === width &&
+      previous.height === height &&
+      (canvas.dataset.dragging ||
+        c.getPosition(new Vector3()).distanceTo(previous.eye) > 0.001 ||
+        Math.abs(camera.zoom - previous.zoom) > 0.001)
+    )
+      return;
     const animate =
       !!focus &&
-      focus !== previousFocus.current &&
+      focus !== previous?.focus &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    previousFocus.current = focus;
+    const fitted = { focus, width, height, camera, eye: new Vector3(), zoom: camera.zoom };
+    previousView.current = fitted;
+    function remember() {
+      c.getPosition(fitted.eye);
+      fitted.zoom = camera.zoom;
+    }
     void c.setFocalOffset(0, 0, 0, animate);
     if (focus?.shot) {
       const { eye, target, zoom } = focus.shot;
       void c.zoomTo(zoom, animate);
       void c.setLookAt(...eye, ...target, animate);
+      remember();
       return;
     }
     if (orthographic) {
@@ -161,6 +188,7 @@ function RoomCamera({
         0,
         animate,
       );
+      remember();
       return;
     }
     const verticalFov = (42 * Math.PI) / 180;
@@ -194,6 +222,7 @@ function RoomCamera({
         z,
         animate,
       );
+      remember();
       return;
     }
     const item = state.experience?.objects.find(
@@ -214,13 +243,15 @@ function RoomCamera({
         z,
         animate,
       );
+      remember();
       return;
     }
     const radius = Math.hypot(width / 2, height / 2, 1.25);
     const distance = radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2);
     const component = distance / Math.sqrt(3);
     void controls.current?.setLookAt(component, component + 1, component, 0, 1, 0, animate);
-  }, [width, height, size.width, size.height, focus, controls, orthographic, view]);
+    remember();
+  }, [width, height, size.width, size.height, focus, controls, orthographic, view, camera, canvas]);
   function updateWalls() {
     const { x, z } = camera.position;
     const mask = dollhouse

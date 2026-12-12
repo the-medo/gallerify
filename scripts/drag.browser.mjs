@@ -109,6 +109,12 @@ export async function verifyDrag({ page }) {
   const original = await data(),
     before = await scene('pose');
   await dragFrom();
+  const viewport = page.viewportSize(),
+    originalHeight = (await canvas.boundingBox()).height;
+  await page.setViewportSize({ ...viewport, height: viewport.height - 24 });
+  await expect
+    .poll(async () => (await canvas.boundingBox()).height)
+    .toBeLessThan(originalHeight - 20);
   await move([4.58, 1.45, -4.363], 4);
   await expect.poll(async () => (await scene('pose')).pos[0]).toBeCloseTo(4.4, 1);
   assert.deepEqual(await data(), original);
